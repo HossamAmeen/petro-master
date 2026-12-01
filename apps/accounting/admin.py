@@ -8,6 +8,10 @@ from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransa
 from apps.companies.models.company_models import CompanyBranch
 from apps.notifications.models import Notification
 from apps.shared.generate_code import generate_unique_code
+from apps.shared.mixins.single_submit import (
+    SingleSubmitAdminMixin,
+    SingleSubmitFormMixin,
+)
 from apps.stations.models.stations_models import StationBranch
 from apps.users.models import CompanyUser, StationOwner
 
@@ -60,7 +64,7 @@ def _configure_dependent_branch_field(
         ).order_by("name")
 
 
-class CompanyKhaznaTransactionForm(forms.ModelForm):
+class CompanyKhaznaTransactionForm(SingleSubmitFormMixin, forms.ModelForm):
     class Meta:
         model = CompanyKhaznaTransaction
         fields = "__all__"
@@ -113,7 +117,7 @@ class CompanyBranchByCompanyListFilter(admin.RelatedFieldListFilter):
 
 
 @admin.register(CompanyKhaznaTransaction)
-class CompanyKhaznaTransactionAdmin(admin.ModelAdmin):
+class CompanyKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
     form = CompanyKhaznaTransactionForm
     list_per_page = 10
     list_max_show_all = 0  # Disable "Show all" link
@@ -255,7 +259,7 @@ class CompanyKhaznaTransactionAdmin(admin.ModelAdmin):
         return qs
 
 
-class StationKhaznaTransactionForm(forms.ModelForm):
+class StationKhaznaTransactionForm(SingleSubmitFormMixin, forms.ModelForm):
     class Meta:
         model = StationKhaznaTransaction
         fields = "__all__"
@@ -308,7 +312,7 @@ class StationBranchByStationListFilter(admin.RelatedFieldListFilter):
 
 
 @admin.register(StationKhaznaTransaction)
-class StationKhaznaTransactionAdmin(admin.ModelAdmin):
+class StationKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
     form = StationKhaznaTransactionForm
     list_per_page = 10
     list_max_show_all = 0  # Disable "Show all" link

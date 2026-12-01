@@ -1,0 +1,203 @@
+from decimal import Decimal
+
+from django.db.models import Count, DecimalField, Q, Sum, Value
+from django.db.models.functions import Coalesce
+
+from apps.accounting.models import CompanyKhaznaTransaction
+from apps.companies.models.company_cash_models import CompanyCashRequest
+from apps.companies.models.company_models import CompanyBranch
+from apps.companies.models.operation_model import CarOperation
+
+ZERO = Decimal("0.00")
+MONEY_FIELD = DecimalField(max_digits=16, decimal_places=2)
+
+APPROVED = CompanyKhaznaTransaction.TransactionStatus.APPROVED
+PENDING = CompanyKhaznaTransaction.TransactionStatus.PENDING
+DECLINED = CompanyKhaznaTransaction.TransactionStatus.DECLINED
+
+
+def _amount(condition=None):
+    """Sum of ``amount`` over the rows matching ``condition``, never NULL."""
+    return Coalesce(
+        Sum("amount", filter=condition), Value(ZERO), output_field=MONEY_FIELD
+    )
+
+
+def _sum(field, condition=None):
+    return Coalesce(Sum(field, filter=condition), Value(ZERO), output_field=MONEY_FIELD)
+
+
+def _money(value):
+    return (value if value is not None else ZERO).quantize(Decimal("0.01"))
+
+
+def _branch_rows(company):
+    """One row per branch: its own balance plus the balance held by its cars."""
+    return list(
+        CompanyBranch.objects.filter(company=company)
+        .annotate(
+            cars_count=Count("cars", distinct=True),
+            cars_balance=_sum("cars__balance"),
+        )
+        .order_by("id")
+        .values("id", "name", "balance", "cars_count", "cars_balance")
+    )
+
+
+def _transactions(company):
+    """Khazna movements for the company, split by what they did to a balance.
+
+    ``is_incoming`` is read from the khazna's side: an incoming transaction took
+    money out of the company/branch balance, an outgoing one topped it up.
+    Internal rows are the company's own transfers (company -> branch, operation
+    deductions), so they are reported apart from the real money in and out.
+    """
+    approved_external = Q(status=APPROVED, is_internal=False)
+    credit = approved_external & ~Q(is_incoming=True)
+    debit = approved_external & Q(is_incoming=True)
+
+    totals = CompanyKhaznaTransaction.objects.filter(company=company).aggregate(
+        count=Count("id"),
+        deposits=_amount(credit),
+        deposits_count=Count("id", filter=credit),
+        withdrawals=_amount(debit),
+        withdrawals_count=Count("id", filter=debit),
+        pending_amount=_amount(Q(status=PENDING)),
+        pending_count=Count("id", filter=Q(status=PENDING)),
+        declined_amount=_amount(Q(status=DECLINED)),
+        declined_count=Count("id", filter=Q(status=DECLINED)),
+        internal_amount=_amount(Q(is_internal=True, status=APPROVED)),
+        internal_count=Count("id", filter=Q(is_internal=True)),
+        unpaid_amount=_amount(Q(is_unpaid=True)),
+        unpaid_count=Count("id", filter=Q(is_unpaid=True)),
+    )
+    totals["deposits"] = _money(totals["deposits"])
+    totals["withdrawals"] = _money(totals["withdrawals"])
+    totals["net_deposits"] = totals["deposits"] - totals["withdrawals"]
+    for key in (
+        "pending_amount",
+        "declined_amount",
+        "internal_amount",
+        "unpaid_amount",
+    ):
+        totals[key] = _money(totals[key])
+    return totals
+
+
+def _operations(company):
+    """Every car operation of the company, with what it cost the company."""
+    queryset = CarOperation.objects.filter(car__branch__company=company)
+    totals = queryset.aggregate(
+        count=Count("id"),
+        total_company_cost=_sum("company_cost"),
+        total_station_cost=_sum("station_cost"),
+        total_cost=_sum("cost"),
+        total_profits=_sum("profits"),
+        total_quantity=_sum("amount"),
+    )
+    for key, value in totals.items():
+        if key != "count":
+            totals[key] = _money(value)
+
+    totals["by_status"] = [
+        {
+            "status": row["status"],
+            "count": row["count"],
+            "company_cost": _money(row["company_cost"]),
+        }
+        for row in queryset.values("status")
+        .annotate(count=Count("id"), company_cost=_sum("company_cost"))
+        .order_by("status")
+    ]
+    return totals
+
+
+def _cash_requests(company):
+    """Driver cash requests: money is debited when the request is raised and
+    given back only when it is rejected, so anything not rejected is spent."""
+    queryset = CompanyCashRequest.objects.filter(
+        Q(company=company) | Q(driver__branch__company=company)
+    ).distinct()
+    not_rejected = ~Q(status=CompanyCashRequest.Status.REJECTED)
+    in_progress = Q(status=CompanyCashRequest.Status.IN_PROGRESS)
+
+    totals = queryset.aggregate(
+        count=Count("id"),
+        total_amount=_amount(),
+        spent_company_cost=_sum("company_cost", not_rejected),
+        spent_count=Count("id", filter=not_rejected),
+        in_progress_amount=_amount(in_progress),
+        in_progress_count=Count("id", filter=in_progress),
+    )
+    for key, value in totals.items():
+        if not key.endswith("count"):
+            totals[key] = _money(value)
+
+    totals["by_status"] = [
+        {
+            "status": row["status"],
+            "count": row["count"],
+            "company_cost": _money(row["company_cost"]),
+        }
+        for row in queryset.values("status")
+        .annotate(count=Count("id"), company_cost=_sum("company_cost"))
+        .order_by("status")
+    ]
+    return totals
+
+
+def collect_company_balance_check(company):
+    """Gather every money movement of ``company`` and reconcile it against the
+    balances currently held by the company, its branches and its cars."""
+    branches = _branch_rows(company)
+    branches_balance = _money(sum((row["balance"] for row in branches), ZERO))
+    cars_balance = _money(sum((row["cars_balance"] for row in branches), ZERO))
+    company_balance = _money(company.balance)
+    total_balance = company_balance + branches_balance + cars_balance
+
+    transactions = _transactions(company)
+    operations = _operations(company)
+    cash_requests = _cash_requests(company)
+
+    expected_balance = _money(
+        transactions["net_deposits"]
+        - operations["total_company_cost"]
+        - cash_requests["spent_company_cost"]
+    )
+    difference = _money(total_balance - expected_balance)
+
+    return {
+        "company": {
+            "id": company.id,
+            "name": company.name,
+            "is_active": company.is_active,
+        },
+        "balances": {
+            "company_balance": company_balance,
+            "branches_balance": branches_balance,
+            "cars_balance": cars_balance,
+            "total_balance": total_balance,
+            "branches_count": len(branches),
+            "cars_count": sum(row["cars_count"] for row in branches),
+        },
+        "transactions": transactions,
+        "operations": operations,
+        "cash_requests": cash_requests,
+        "reconciliation": {
+            "expected_balance": expected_balance,
+            "actual_balance": total_balance,
+            "difference": difference,
+            "is_balanced": difference == ZERO,
+        },
+        "branches": [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "balance": _money(row["balance"]),
+                "cars_count": row["cars_count"],
+                "cars_balance": _money(row["cars_balance"]),
+                "total_balance": _money(row["balance"]) + _money(row["cars_balance"]),
+            }
+            for row in branches
+        ],
+    }

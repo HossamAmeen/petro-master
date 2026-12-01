@@ -41,11 +41,13 @@ from apps.companies.api.v1.serializers.company_serializer import (
     ListCompanyNameSerializer,
     ListCompanySerializer,
 )
+from apps.companies.balance_check import collect_company_balance_check
 from apps.companies.models.company_cash_models import CompanyCashRequest
 from apps.companies.models.company_models import Car, Company, CompanyBranch
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
+from apps.shared.constants import COMPANY_ROLES
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CompanyOrDashboardPermission,
@@ -94,6 +96,67 @@ class CompanyViewSet(InjectUserMixin, viewsets.ModelViewSet):
                 code="has_operations",
             )
         instance.delete()
+
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(
+                response=OpenApiTypes.OBJECT,
+                description=(
+                    "Every money movement of the company (khazna transactions, "
+                    "car operations and driver cash requests) with the balances "
+                    "held by the company, its branches and its cars, and the "
+                    "difference between the two."
+                ),
+            )
+        },
+        examples=[
+            OpenApiExample(
+                "Balance check",
+                value={
+                    "company": {"id": 1, "name": "Company", "is_active": True},
+                    "balances": {
+                        "company_balance": "100.00",
+                        "branches_balance": "80.00",
+                        "cars_balance": "20.00",
+                        "total_balance": "200.00",
+                        "branches_count": 2,
+                        "cars_count": 5,
+                    },
+                    "transactions": {
+                        "count": 4,
+                        "deposits": "1000.00",
+                        "withdrawals": "100.00",
+                        "net_deposits": "900.00",
+                    },
+                    "operations": {"count": 3, "total_company_cost": "700.00"},
+                    "cash_requests": {"count": 1, "spent_company_cost": "0.00"},
+                    "reconciliation": {
+                        "expected_balance": "200.00",
+                        "actual_balance": "200.00",
+                        "difference": "0.00",
+                        "is_balanced": True,
+                    },
+                    "branches": [],
+                },
+                response_only=True,
+            )
+        ],
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="balance-check",
+        url_name="balance-check",
+    )
+    def balance_check(self, request, *args, **kwargs):
+        company = self.get_object()
+        if request.user.role in COMPANY_ROLES and company.id != request.company_id:
+            raise CustomValidationError(
+                message="لا يمكنك الاطلاع على رصيد شركة أخرى",
+                code="forbidden_company",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(collect_company_balance_check(company))
 
 
 class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):

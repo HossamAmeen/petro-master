@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import F
 
 from apps.utilities.models.abstract_base_model import AbstractBaseModel
 
@@ -48,12 +49,24 @@ class KhaznaTransaction(AbstractBaseModel):
     def __str__(self):
         return f"{'IN' if self.is_incoming else 'OUT'} | {self.amount} | {self.reference_code}"  # noqa
 
-    def update_company_balance(self):
-        if self.is_incoming:
-            self.company.balance -= self.amount
-        else:
-            self.company.balance += self.amount
-        self.company.save()
+    def _move_balance(self, destination):
+        """
+        Apply this transaction's amount to ``destination``'s balance.
+
+        The database computes the new balance from the value stored in the row,
+        not from the one this process read earlier, and only the balance column
+        is written. So two requests moving money at the same time both land
+        instead of the later one overwriting the earlier, and neither of them
+        reverts a concurrent edit to the rest of the row.
+        """
+        shift = -self.amount if self.is_incoming else self.amount
+        type(destination).objects.filter(pk=destination.pk).update(
+            balance=F("balance") + shift
+        )
+        # Callers go on using the instance they handed in, so bring its stale
+        # balance back in line with the row.
+        destination.refresh_from_db(fields=["balance"])
+        return destination.balance
 
 
 class CompanyKhaznaTransaction(KhaznaTransaction):
@@ -82,11 +95,8 @@ class CompanyKhaznaTransaction(KhaznaTransaction):
         verbose_name_plural = "Company Khazna Transactions"
 
     def update_company_balance(self, destination):
-        if self.is_incoming:
-            destination.balance -= self.amount
-        else:
-            destination.balance += self.amount
-        destination.save()
+        """Move this transaction's amount on a company's or a branch's balance."""
+        return self._move_balance(destination)
 
 
 class StationKhaznaTransaction(KhaznaTransaction):
@@ -106,8 +116,5 @@ class StationKhaznaTransaction(KhaznaTransaction):
         verbose_name_plural = "Station Khazna Transactions"
 
     def update_station_balance(self, destination):
-        if self.is_incoming:
-            destination.balance -= self.amount
-        else:
-            destination.balance += self.amount
-        destination.save()
+        """Move this transaction's amount on a station's or a branch's balance."""
+        return self._move_balance(destination)

@@ -1,5 +1,10 @@
 {% extends "admin/change_form.html" %}
 
+{% block form_top %}
+{{ block.super }}
+{% include "admin/includes/single_submit.html" %}
+{% endblock %}
+
 {% block extrajs %}
 {{ block.super }}
 {% include "admin/accounting/includes/dependent_branch.html" %}
