@@ -1,0 +1,55 @@
+{% comment %}
+Guards one rendered form against being saved twice. Include it inside the
+<form>, from a `form_top` block, on a change form whose ModelAdmin mixes in
+SingleSubmitAdminMixin and whose form mixes in SingleSubmitFormMixin.
+
+The token is what actually stops the second save; disabling the buttons only
+spares the operator a pointless round trip to an error page.
+{% endcomment %}
+<input type="hidden" name="submit_token" value="{{ single_submit_token }}">
+<script>
+(function () {
+    "use strict";
+
+    var script = document.currentScript;
+    var form = script && script.closest ? script.closest("form") : null;
+    if (!form) {
+        return;
+    }
+
+    function submitButtons() {
+        return form.querySelectorAll('input[type="submit"], button[type="submit"]');
+    }
+
+    function setDisabled(disabled) {
+        Array.prototype.forEach.call(submitButtons(), function (button) {
+            button.disabled = disabled;
+        });
+    }
+
+    form.addEventListener("submit", function () {
+        if (form.dataset.singleSubmitSent === "true") {
+            return;
+        }
+        form.dataset.singleSubmitSent = "true";
+        // Deferred on purpose: a button disabled while the submit event is
+        // still running is left out of the post, and the admin reads those
+        // button names to decide where to go next ("save and add another" and
+        // the rest). By the time the timeout runs, the form is already
+        // serialized.
+        window.setTimeout(function () {
+            setDisabled(true);
+        }, 0);
+    });
+
+    // Returning to this page through history restores the disabled buttons
+    // along with the rest of the DOM, so hand them back.
+    window.addEventListener("pageshow", function (event) {
+        if (!event.persisted) {
+            return;
+        }
+        form.dataset.singleSubmitSent = "";
+        setDisabled(false);
+    });
+})();
+</script>
