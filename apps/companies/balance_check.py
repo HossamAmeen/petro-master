@@ -203,6 +203,8 @@ def collect_transactions_vs_operations(company):
             "total_company_cost": total_company_cost,
         },
         "balances": {
+            "branches_count": len(branches),
+            "cars_count": sum(row["cars_count"] for row in branches),
             "company_balance": company_balance,
             "branches_balance": branches_balance,
             "cars_balance": cars_balance,

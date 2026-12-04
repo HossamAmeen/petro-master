@@ -1,4 +1,5 @@
 from django.db import models
+from django_extensions.db.models import TimeStampedModel
 
 
 class ConfigrationsModel(models.Model):
@@ -31,3 +32,33 @@ class Slider(models.Model):
     name = models.CharField(max_length=255, default="")
     image = models.FileField()
     order = models.IntegerField(default=0)
+
+
+class CompanySnapshot(TimeStampedModel):
+    """A company's balances and reconciliation at one moment.
+
+    Written by the ``generate_company_snapshots`` command. Kept out of the
+    Django admin on purpose: the dashboard lists it read-only through the API.
+    ``difference`` is net non-internal transactions minus the completed
+    operations' company cost minus every balance the company still holds.
+    """
+
+    company = models.ForeignKey(
+        "companies.Company", on_delete=models.CASCADE, related_name="snapshots"
+    )
+    branches_count = models.PositiveIntegerField(default=0)
+    cars_count = models.PositiveIntegerField(default=0)
+    company_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    branches_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    cars_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    total_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    net_transactions = models.DecimalField(max_digits=16, decimal_places=2)
+    total_company_cost = models.DecimalField(max_digits=16, decimal_places=2)
+    difference = models.DecimalField(max_digits=16, decimal_places=2)
+
+    class Meta:
+        ordering = ["-created", "-id"]
+        indexes = [models.Index(fields=["company", "-created"])]
+
+    def __str__(self):
+        return f"{self.company} @ {self.created:%Y-%m-%d %H:%M}"

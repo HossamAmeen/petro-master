@@ -60,6 +60,9 @@ class TestCollectTransactionsVsOperations:
                 "total_company_cost": Decimal("0.00"),
             },
             "balances": {
+                # the setup's operation factory creates a branch and a car
+                "branches_count": 1,
+                "cars_count": 1,
                 "company_balance": Decimal("0.00"),
                 "branches_balance": Decimal("0.00"),
                 "cars_balance": Decimal("0.00"),
