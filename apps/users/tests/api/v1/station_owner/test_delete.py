@@ -22,6 +22,19 @@ class TestStationOwnerDelete:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    @pytest.mark.parametrize(
+        "role_fixture", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_delete_as_station_role_fail(
+        self, role_fixture, role_client, second_station_owner
+    ):
+        response = role_client(role_fixture).delete(
+            station_owners_detail_url(second_station_owner.id)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert StationOwner.objects.filter(pk=second_station_owner.id).exists()
+
     def test_delete_success(self, auth_client, admin_user, other_station_owner):
         user_id = other_station_owner.id
 

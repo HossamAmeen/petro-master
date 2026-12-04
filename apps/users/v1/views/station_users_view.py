@@ -1,6 +1,6 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.constants import STATION_ROLES
@@ -38,9 +38,14 @@ class StationOwnerViewSet(viewsets.ModelViewSet):
     search_fields = ["name", "phone_number", "email"]
 
     def get_permissions(self):
+        # Station roles only read their own station's owners. Creating,
+        # changing or deleting an owner account is for the dashboard.
+        allowed = [DashboardPermission]
+        if self.request.method in SAFE_METHODS:
+            allowed.append(StationPermission)
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            EitherPermission(allowed),
             CustomerSupportReadOnlyPermission(),
         ]
 

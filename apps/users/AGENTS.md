@@ -67,7 +67,7 @@ All under `/api/v1/users/`:
 | `/finance/` | `FinanceViewSet` | Admin |
 | `/company-owners/` | `CompanyOwnerViewSet` | Dashboard |
 | `/company-branch-managers/` | `CompanyBranchManagerViewSet` | Company or Dashboard |
-| `/station-owners/` | `StationOwnerViewSet` | Station or Dashboard |
+| `/station-owners/` | `StationOwnerViewSet` | Read: Station (own station) or Dashboard. Write: Dashboard only |
 | `/station-branch-managers/` | `StationBranchManagerViewSet` | Station or Dashboard |
 | `/workers/` | `WorkerViewSet` | Station or Dashboard |
 | `/supervisors/` | `SupervisorViewSet` | Admin |

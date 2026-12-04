@@ -115,10 +115,15 @@ class WorkerWithBranchSerializer(serializers.ModelSerializer):
 class StationOwnerSerializer(serializers.ModelSerializer):
     class Meta:
         model = StationOwner
-        exclude = ["reset_password_token", "reset_password_token_created_at"]
+        # Listed one by one so a client can never set role, is_superuser,
+        # is_staff, is_active or the audit fields.
+        fields = ["id", "name", "email", "phone_number", "password", "role", "station"]
+        read_only_fields = ["id", "role"]
         extra_kwargs = {"password": {"write_only": True}}
 
     def create(self, validated_data):
+        # The model's default role is admin, so this endpoint always sets it.
+        validated_data["role"] = User.UserRoles.StationOwner
         validated_data["password"] = make_password(validated_data["password"])
         return super().create(validated_data)
 
