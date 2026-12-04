@@ -28,7 +28,11 @@ def _sum(field, condition=None):
 
 
 def _money(value):
-    return (value if value is not None else ZERO).quantize(Decimal("0.01"))
+    if value is None:
+        value = ZERO
+    if not isinstance(value, Decimal):
+        value = Decimal(str(value))
+    return value.quantize(Decimal("0.01"))
 
 
 def _branch_rows(company):
@@ -153,6 +157,10 @@ def collect_transactions_vs_operations(company):
     balance check: an incoming one took money out of the company, any other
     put money in. Operations are the completed ones, since an operation only
     charges a balance when it completes.
+
+    Also shows how much money is currently held (company balance, branch
+    balances, car balances) and the reconciliation difference:
+        difference = net_transactions - total_company_cost - total_held_balance
     """
     transactions = _transactions(company)
     operations = CarOperation.objects.filter(
@@ -167,6 +175,20 @@ def collect_transactions_vs_operations(company):
     total_cost = _money(operations["total_cost"])
     total_company_cost = _money(operations["total_company_cost"])
 
+    # Current balances
+    branches = _branch_rows(company)
+    company_balance = _money(company.balance)
+    branches_balance = _money(
+        sum((Decimal(str(row["balance"])) for row in branches), ZERO)
+    )
+    cars_balance = _money(
+        sum((Decimal(str(row["cars_balance"])) for row in branches), ZERO)
+    )
+    total_held_balance = company_balance + branches_balance + cars_balance
+
+    # net transactions - total company_cost - what is currently held in balances
+    reconciliation_difference = _money(net - total_company_cost - total_held_balance)
+
     return {
         "transactions": {
             "deposits": transactions["deposits"],
@@ -180,8 +202,15 @@ def collect_transactions_vs_operations(company):
             "total_cost": total_cost,
             "total_company_cost": total_company_cost,
         },
+        "balances": {
+            "company_balance": company_balance,
+            "branches_balance": branches_balance,
+            "cars_balance": cars_balance,
+            "total_held_balance": total_held_balance,
+        },
         "cost_difference": net - total_cost,
         "company_cost_difference": net - total_company_cost,
+        "reconciliation_difference": reconciliation_difference,
     }
 
 

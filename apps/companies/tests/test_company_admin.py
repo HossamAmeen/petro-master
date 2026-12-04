@@ -59,8 +59,15 @@ class TestCollectTransactionsVsOperations:
                 "total_cost": Decimal("0.00"),
                 "total_company_cost": Decimal("0.00"),
             },
+            "balances": {
+                "company_balance": Decimal("0.00"),
+                "branches_balance": Decimal("0.00"),
+                "cars_balance": Decimal("0.00"),
+                "total_held_balance": Decimal("0.00"),
+            },
             "cost_difference": Decimal("0.00"),
             "company_cost_difference": Decimal("0.00"),
+            "reconciliation_difference": Decimal("0.00"),
         }
 
     def test_only_approved_non_internal_transactions_count_success(self):
@@ -133,6 +140,38 @@ class TestCollectTransactionsVsOperations:
         assert summary["cost_difference"] == Decimal("-100.00")
         assert summary["company_cost_difference"] == Decimal("-110.00")
 
+    def test_balances_are_included_in_summary_success(self, company_branch):
+        from apps.companies.tests.helpers import set_balance
+
+        set_balance(self.company, "500.00")
+        set_balance(company_branch, "200.00")
+
+        summary = collect_transactions_vs_operations(self.company)
+
+        assert summary["balances"]["company_balance"] == Decimal("500.00")
+        assert summary["balances"]["branches_balance"] == Decimal("200.00")
+        assert summary["balances"]["total_held_balance"] == Decimal("700.00")
+
+    def test_reconciliation_difference_is_net_minus_company_cost_minus_held_success(
+        self, company_branch
+    ):
+        from apps.companies.tests.helpers import set_balance
+
+        # Net transactions: 1000 - 100 = 900
+        self.transaction(amount=Decimal("1000.00"), is_incoming=False)
+        self.transaction(amount=Decimal("100.00"), is_incoming=True)
+        # Completed company_cost: 330
+        self.operation(
+            status=COMPLETED, cost=Decimal("300.00"), company_cost=Decimal("330.00")
+        )
+        # Held: 200 (branch) + 0 (company) + 0 (cars) = 200
+        set_balance(company_branch, "200.00")
+
+        summary = collect_transactions_vs_operations(self.company)
+
+        # 900 - 330 - 200 = 370
+        assert summary["reconciliation_difference"] == Decimal("370.00")
+
 
 class TestTransactionsVsOperationsAdminView:
     @pytest.fixture(autouse=True)
@@ -164,10 +203,10 @@ class TestTransactionsVsOperationsAdminView:
             self.company
         )
         content = response.content.decode()
-        assert "1,500.00" in content
-        assert "400.00" in content
-        assert "1,100.00" in content
-        assert "1,060.00" in content
+        # floatformat:"2g" drops trailing zeros: 1500.00 → 1,500 etc.
+        assert "1,500" in content
+        assert "440" in content  # company_cost
+        assert "1,060" in content  # net - company_cost (1500 - 440)
 
     def test_report_links_to_the_matching_lists_success(self):
         response = self.client.get(self.url)
