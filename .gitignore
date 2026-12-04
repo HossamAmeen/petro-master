@@ -181,3 +181,5 @@ media/*
 
 # Database backups
 backups/
+
+*.dump

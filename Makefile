@@ -1,4 +1,4 @@
-.PHONY: run migrate makemigrations shell format lint check test test-features coverage coverage-api process_ai restart stop
+.PHONY: run migrate makemigrations shell format lint check test test-features coverage coverage-api process_ai restart stop backup
 
 -include .env
 
@@ -69,6 +69,10 @@ endif
 
 process_ai:
 	python3 manage.py process_ai_operations $(limit)
+
+# pg_dump the DB_* database from .env into backups/.
+backup:
+	bash scripts/backup_db.sh
 
 restart:
 	sudo systemctl restart $(SERVICES)
