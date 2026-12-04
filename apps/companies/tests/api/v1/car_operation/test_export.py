@@ -1,4 +1,5 @@
 import os
+import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -15,6 +16,7 @@ from apps.notifications.models import Notification
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
 DATE_RANGE = {"date_from": "2000-01-01", "date_to": "2100-01-01"}
+EXPORT_NAME = re.compile(r"export_[0-9]{8}_[0-9]{6}_[0-9a-f]{16}\.xlsx")
 
 
 @pytest.fixture
@@ -84,8 +86,11 @@ class TestCarOperationExport:
         download_url = response.data["download_url"]
         assert "/api/v1/companies/car-operations/download-excel/?file=" in download_url
         filename = parse_qs(urlparse(download_url).query)["file"][0]
+        assert EXPORT_NAME.fullmatch(filename)
         assert os.path.exists(
-            os.path.join(settings.MEDIA_ROOT, "excel_exports", filename)
+            os.path.join(
+                settings.MEDIA_ROOT, "excel_exports", str(company_owner.id), filename
+            )
         )
         notification = Notification.objects.get(
             user_id=company_owner.id, type=Notification.NotificationType.GENERAL
@@ -118,7 +123,11 @@ class TestCarOperationExport:
 
         assert response.status_code == status.HTTP_200_OK, response.data
         assert managed.id
-        assert os.listdir(os.path.join(settings.MEDIA_ROOT, "excel_exports"))
+        assert os.listdir(
+            os.path.join(
+                settings.MEDIA_ROOT, "excel_exports", str(company_branch_manager.id)
+            )
+        )
 
     def test_export_filter_by_car_success(
         self,
@@ -279,3 +288,72 @@ class TestCarOperationExportDateRange:
         )
 
         assert response.status_code == status.HTTP_200_OK, response.data
+
+
+class TestCarOperationExportFileAccess:
+    """A download serves only an export the requester made, by its exact name."""
+
+    @pytest.fixture(autouse=True)
+    def setup(
+        self,
+        settings,
+        tmp_path,
+        auth_client,
+        company_owner,
+        company,
+        car_operation_factory,
+    ):
+        settings.MEDIA_ROOT = str(tmp_path / "media")
+        # Outside MEDIA_ROOT, where a name with "../" or an absolute path reaches.
+        self.secret = tmp_path / "secret.txt"
+        self.secret.write_text("SECRET_KEY=leaked")
+        car_operation_factory(status=CarOperation.OperationStatus.COMPLETED)
+        self.owner = company_owner
+        self.client = auth_client(company_owner, company_id=company.id)
+        export_response = self.client.get(operation_export_url(), DATE_RANGE)
+        self.filename = parse_qs(urlparse(export_response.data["download_url"]).query)[
+            "file"
+        ][0]
+
+    @pytest.mark.parametrize(
+        "name", ["../../secret.txt", "../../../secret.txt", "{secret}"]
+    )
+    def test_download_excel_path_outside_exports_fail(self, name):
+        response = self.client.get(
+            operation_download_url(), {"file": name.format(secret=self.secret)}
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_download_excel_unknown_export_name_fail(self):
+        response = self.client.get(
+            operation_download_url(),
+            {"file": "export_20000101_000000_0123456789abcdef.xlsx"},
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize(
+        "user_fixture", ["company_branch_manager", "other_company_owner"]
+    )
+    @pytest.mark.parametrize("name", ["{filename}", "../{owner_id}/{filename}"])
+    def test_download_excel_another_users_export_fail(
+        self, user_fixture, name, role_client
+    ):
+        response = role_client(user_fixture).get(
+            operation_download_url(),
+            {"file": name.format(filename=self.filename, owner_id=self.owner.id)},
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_export_twice_keeps_both_files_success(self):
+        response = self.client.get(operation_export_url(), DATE_RANGE)
+
+        second = parse_qs(urlparse(response.data["download_url"]).query)["file"][0]
+        assert second != self.filename
+        assert sorted(
+            os.listdir(
+                os.path.join(settings.MEDIA_ROOT, "excel_exports", str(self.owner.id))
+            )
+        ) == sorted([self.filename, second])

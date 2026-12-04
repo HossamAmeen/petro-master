@@ -1,6 +1,5 @@
 import os
 
-from django.conf import settings
 from django.http import FileResponse, Http404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import (
@@ -23,7 +22,11 @@ from apps.companies.api.v1.serializers.car_operation_serializer import (
     SingleCarOperationSerializer,
     UpdateCarOperationSerializer,
 )
-from apps.companies.helper import export_car_operations, get_car_operations_data
+from apps.companies.helper import (
+    export_car_operations,
+    export_path,
+    get_car_operations_data,
+)
 from apps.companies.models.company_models import CompanyBranch
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
@@ -194,6 +197,7 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
             )
 
         filename = export_car_operations(
+            user_id=request.user.id,
             company_id=request.company_id,
             branches=branches,
             car=request.query_params.get("car"),
@@ -245,9 +249,10 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
         if not filename:
             raise Http404("File not specified")
 
-        filepath = os.path.join(settings.MEDIA_ROOT, "excel_exports", filename)
-
-        if not os.path.exists(filepath):
+        # Only an export this user made, by its exact name: any other name,
+        # including one with "../" or an absolute path, is not found.
+        filepath = export_path(request.user.id, filename)
+        if not filepath or not os.path.isfile(filepath):
             raise Http404("File not found")
 
         response = FileResponse(open(filepath, "rb"))

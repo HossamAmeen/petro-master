@@ -26,7 +26,7 @@ URL prefixes (`config/urls.py`): `/admin/`, `/api/v1/{auth,users,companies,stati
 - Errors go through `apps/shared/exceptions.py`; raise `CustomValidationError`. Validation errors are shaped `{"code", "message", "errors"}`.
 - Login endpoints are throttled per IP (`LOGIN_THROTTLE_RATE`, default `10/min`; set `NUM_PROXIES` behind a proxy). Contact-us is 5/minute.
 - SMS is sent only when `ENVIRONMENT` is exactly `PRODUCTION`. Sentry starts whenever `ENVIRONMENT` is not `local`.
-- Excel exports are saved to `media/excel_exports/`. `EXPORT_UPLOAD_FUNCTION` (for example `apps.shared.google_drive_oauth.upload_to_drive`) also uploads them; a failed upload never breaks the export.
+- Excel exports are saved to `media/excel_exports/<user_id>/`. `EXPORT_UPLOAD_FUNCTION` (for example `apps.shared.google_drive_oauth.upload_to_drive`) also uploads them; a failed upload never breaks the export.
 
 ## Formatting
 
@@ -211,7 +211,7 @@ The `companies` app (`apps/companies`) manages company accounts, branches, cars,
 - **`CompanyViewSet`** (`company_views.py`): CRUD for companies with annotated counts (branches, cars, drivers, managers) and the `balance-check` reconciliation action (`apps/companies/balance_check.py`).
 - **`CompanyBranchViewSet`** (`company_views.py`): Manages branches with endpoints for assigning managers (`/assign-managers`) and updating branch balances via internal transfers between branch and parent company (`/update-balance`).
 - **`CompanyHomeView`** (`company_views.py`): Aggregates dashboard metrics for a company owner or branch manager, returning total cars, balances across entities, recent operations, and transactions.
-- **`CarOperationViewSet`** (`car_operation_views.py`): Manages car service/fueling records. `export` builds the Excel file synchronously, notifies the user with the link, and returns `download_url`; `download-excel` serves it. Deletion is always rejected. **Security issue:** `download-excel` joins the `file` query parameter into the path without validating it, so `../` or an absolute path reaches other files on the server.
+- **`CarOperationViewSet`** (`car_operation_views.py`): Manages car service/fueling records. `export` builds the Excel file synchronously, notifies the user with the link, and returns `download_url`; `download-excel` serves it. Deletion is always rejected. Exports are saved under `media/excel_exports/<user_id>/` as `export_<timestamp>_<random>.xlsx`, and `download-excel` serves only the requesting user's own file whose name matches that pattern (`export_path` in `apps/companies/helper.py`); anything else is a 404. Never build a file path from a request parameter without the same check.
 - **`CarViewSet` & `VerifyDriverView`** (`car_views.py`): 
   - **`CarViewSet`**: Manages car records. Features a custom `update-balance` action for transferring funds between a branch/company and a car, which also generates internal transactions and notifications. `update-balance` is refused while the car is blocked by an operation or when `balance_source` is not `car`. Prevents deleting cars with a positive balance. Car clients do not submit `created_by` or `updated_by`; `InjectUserMixin` owns these read-only audit fields.
   - **`VerifyDriverView`**: Station-facing endpoint that verifies a driver and car code before a service begins. It checks balances and daily fueling limits, calculates available liters, creates a `PENDING` `CarOperation`, and locks the car from receiving balance updates (`is_blocked_balance_update = True`).

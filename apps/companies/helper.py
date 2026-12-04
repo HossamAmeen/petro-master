@@ -1,5 +1,7 @@
 import logging
 import os
+import re
+import secrets
 
 from django.conf import settings
 from django.utils import timezone
@@ -15,6 +17,22 @@ from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.task_runner import run_task
 
 logger = logging.getLogger(__name__)
+
+# The only names export_car_operations gives its files. Downloads accept nothing
+# else, so a requested name can never reach outside the requester's folder.
+EXPORT_FILENAME_PATTERN = re.compile(r"export_[0-9]{8}_[0-9]{6}_[0-9a-f]{16}\.xlsx")
+
+
+def export_dir(user_id):
+    """Folder of the Excel exports one user made; only that user downloads them."""
+    return os.path.join(settings.MEDIA_ROOT, "excel_exports", str(user_id))
+
+
+def export_path(user_id, filename):
+    """Path of the user's export called ``filename``, or None for any other name."""
+    if not EXPORT_FILENAME_PATTERN.fullmatch(filename):
+        return None
+    return os.path.join(export_dir(user_id), filename)
 
 
 def get_car_operations_data(*args, **kwargs):
@@ -233,10 +251,11 @@ def export_car_operations(*args, **kwargs):
                 if length > current_width:
                     ws.column_dimensions[col_letter].width = length
 
-    # Generate filename with timestamp
+    # The random part keeps two exports made in the same second apart and makes
+    # the name impossible to guess.
     timestamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
-    filename = f"export_{timestamp}.xlsx"
-    excel_dir = os.path.join(settings.MEDIA_ROOT, "excel_exports")
+    filename = f"export_{timestamp}_{secrets.token_hex(8)}.xlsx"
+    excel_dir = export_dir(kwargs["user_id"])
     os.makedirs(excel_dir, exist_ok=True)
     filepath = os.path.join(excel_dir, filename)
 
