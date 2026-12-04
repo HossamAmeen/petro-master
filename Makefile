@@ -1,4 +1,4 @@
-.PHONY: run migrate makemigrations shell format lint check test test-features coverage coverage-api process_ai restart stop backup
+.PHONY: run migrate makemigrations shell format lint check test test-features coverage coverage-api process_ai restart stop backup backup-log backup-log-tail backup-cron-log
 
 -include .env
 
@@ -6,6 +6,9 @@ SERVICE_NAME ?= petromaster-staging
 WORKER_SERVICE_NAME ?= $(SERVICE_NAME)-celery
 # The worker is optional (only needed with USE_CELERY=true); manage it with the
 # API only once its unit is installed (see deploy/celery-worker.service).
+# Where cron writes the backup script's output; override in .env or on the
+# command line, e.g. make backup-log BACKUP_LOG=/path/to/backup_db.log
+BACKUP_LOG ?= /opt/petromaster/production/logs/backup_db.log
 SERVICES = $(SERVICE_NAME) $(if $(filter loaded,$(shell systemctl show -p LoadState --value $(WORKER_SERVICE_NAME) 2>/dev/null)),$(WORKER_SERVICE_NAME))
 
 run:
@@ -73,6 +76,19 @@ process_ai:
 # pg_dump the DB_* database from .env into backups/.
 backup:
 	bash scripts/backup_db.sh
+
+# Follow the backup log live (Ctrl+C to stop).
+backup-log:
+	tail -f $(BACKUP_LOG)
+
+# Last lines of the backup log; make backup-log-tail lines=100
+lines ?= 50
+backup-log-tail:
+	tail -n $(lines) $(BACKUP_LOG)
+
+# Today's cron runs of the backup job, to check cron is starting it.
+backup-cron-log:
+	journalctl -u cron --since today | grep backup_db
 
 restart:
 	sudo systemctl restart $(SERVICES)
