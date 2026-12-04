@@ -1,0 +1,10 @@
+{% extends "admin/change_form.html" %}
+{% load i18n admin_urls %}
+
+{% block extra_actions %}
+    {{ block.super }}
+    <a class="btn btn-block {{ jazzmin_ui.button_classes.info }} btn-sm"
+       href="{% url 'admin:companies_company_transactions_vs_operations' original.pk|admin_urlquote %}">
+        {% trans "Transactions vs Operations" %}
+    </a>
+{% endblock %}

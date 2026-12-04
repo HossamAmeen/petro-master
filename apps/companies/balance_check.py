@@ -146,6 +146,45 @@ def _cash_requests(company):
     return totals
 
 
+def collect_transactions_vs_operations(company):
+    """Real money moved for ``company`` next to what its car operations cost.
+
+    Transactions are the approved, non-internal khazna rows, signed as in the
+    balance check: an incoming one took money out of the company, any other
+    put money in. Operations are the completed ones, since an operation only
+    charges a balance when it completes.
+    """
+    transactions = _transactions(company)
+    operations = CarOperation.objects.filter(
+        car__branch__company=company,
+        status=CarOperation.OperationStatus.COMPLETED,
+    ).aggregate(
+        count=Count("id"),
+        total_cost=_sum("cost"),
+        total_company_cost=_sum("company_cost"),
+    )
+    net = transactions["net_deposits"]
+    total_cost = _money(operations["total_cost"])
+    total_company_cost = _money(operations["total_company_cost"])
+
+    return {
+        "transactions": {
+            "deposits": transactions["deposits"],
+            "deposits_count": transactions["deposits_count"],
+            "withdrawals": transactions["withdrawals"],
+            "withdrawals_count": transactions["withdrawals_count"],
+            "net": net,
+        },
+        "operations": {
+            "count": operations["count"],
+            "total_cost": total_cost,
+            "total_company_cost": total_company_cost,
+        },
+        "cost_difference": net - total_cost,
+        "company_cost_difference": net - total_company_cost,
+    }
+
+
 def collect_company_balance_check(company):
     """Gather every money movement of ``company`` and reconcile it against the
     balances currently held by the company, its branches and its cars."""

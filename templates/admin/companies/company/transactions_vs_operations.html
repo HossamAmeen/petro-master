@@ -1,0 +1,175 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        #transactions-vs-operations .info-box {
+            border-radius: .5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+            min-height: 5.5rem;
+        }
+
+        #transactions-vs-operations .info-box-icon {
+            border-radius: .5rem 0 0 .5rem;
+            font-size: 1.6rem;
+        }
+
+        #transactions-vs-operations .info-box-text {
+            font-size: .75rem;
+            font-weight: 600;
+            letter-spacing: .04em;
+            text-transform: uppercase;
+            color: #6c757d;
+        }
+
+        #transactions-vs-operations .info-box-number {
+            font-size: 1.35rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #transactions-vs-operations .info-box-unit,
+        #transactions-vs-operations .info-box-note {
+            font-size: .75rem;
+            font-weight: 500;
+            color: #6c757d;
+        }
+
+        #transactions-vs-operations td.amount,
+        #transactions-vs-operations th.amount,
+        #transactions-vs-operations td.count,
+        #transactions-vs-operations th.count {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        #transactions-vs-operations tr.total td {
+            font-weight: 700;
+        }
+    </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">{% trans 'Home' %}</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}">{{ original }}</a></li>
+    <li class="breadcrumb-item active">{% trans 'Transactions vs Operations' %}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+<div id="transactions-vs-operations">
+    <div class="row">
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-success"><i class="fas fa-money-bill-wave"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Transactions (not internal)" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.transactions.net|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">{% trans "Approved, deposits minus withdrawals" %}</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-primary"><i class="fas fa-gas-pump"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Car operations total cost" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.operations.total_cost|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">
+                        {% blocktrans count counter=summary.operations.count %}{{ counter }} completed operation{% plural %}{{ counter }} completed operations{% endblocktrans %}
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon {% if summary.cost_difference < 0 %}bg-danger{% else %}bg-info{% endif %}"><i class="fas fa-balance-scale"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Difference" %}</span>
+                    <span class="info-box-number{% if summary.cost_difference < 0 %} text-danger{% endif %}">
+                        {{ summary.cost_difference|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">{% trans "Transactions minus operations total cost" %}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">{% trans "Breakdown" %}</h3>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>{% trans "Item" %}</th>
+                        <th class="count">{% trans "Count" %}</th>
+                        <th class="amount">{% trans "Amount (EGP)" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>{% trans "Deposits (approved, not internal)" %}</td>
+                        <td class="count">{{ summary.transactions.deposits_count }}</td>
+                        <td class="amount">{{ summary.transactions.deposits|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Withdrawals (approved, not internal)" %}</td>
+                        <td class="count">{{ summary.transactions.withdrawals_count }}</td>
+                        <td class="amount">{{ summary.transactions.withdrawals|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr class="total">
+                        <td>{% trans "Net transactions" %}</td>
+                        <td class="count"></td>
+                        <td class="amount">{{ summary.transactions.net|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Completed operations: total cost" %}</td>
+                        <td class="count">{{ summary.operations.count }}</td>
+                        <td class="amount">{{ summary.operations.total_cost|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr class="total">
+                        <td>{% trans "Difference (net transactions - total cost)" %}</td>
+                        <td class="count"></td>
+                        <td class="amount{% if summary.cost_difference < 0 %} text-danger{% endif %}">{{ summary.cost_difference|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Completed operations: total company cost" %}</td>
+                        <td class="count">{{ summary.operations.count }}</td>
+                        <td class="amount">{{ summary.operations.total_company_cost|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr class="total">
+                        <td>{% trans "Difference (net transactions - company cost)" %}</td>
+                        <td class="count"></td>
+                        <td class="amount{% if summary.company_cost_difference < 0 %} text-danger{% endif %}">{{ summary.company_cost_difference|floatformat:"2g" }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div>
+        <a class="btn btn-outline-success btn-sm" href="{{ transactions_url }}">
+            <i class="fas fa-list"></i> {% trans "View transactions" %}
+        </a>
+        <a class="btn btn-outline-primary btn-sm" href="{{ operations_url }}">
+            <i class="fas fa-list"></i> {% trans "View operations" %}
+        </a>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}">
+            {% trans "Back to company" %}
+        </a>
+    </div>
+</div>
+</div>
+{% endblock %}

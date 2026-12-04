@@ -284,15 +284,6 @@ def test_changelist_exposes_a_clone_button(source_operation):
     assert clone_url(source_operation) in admin_instance.clone_button(source_operation)
 
 
-@pytest.fixture
-def admin_session(settings):
-    """The project keeps sessions in redis, which the test run has no access to."""
-    settings.SESSION_ENGINE = "django.contrib.sessions.backends.db"
-    settings.CACHES = {
-        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
-    }
-
-
 class TestCloneAdminView:
     @pytest.fixture(autouse=True)
     def setup(self, admin_session, admin_client, source_operation):
