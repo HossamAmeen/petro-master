@@ -41,6 +41,14 @@ class TestCompanyBranchManagerDelete:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not CompanyUser.objects.filter(pk=user_id).exists()
 
+    def test_delete_as_branch_manager_fail(self, role_client, company_branch_manager):
+        response = role_client("company_branch_manager").delete(
+            company_branch_managers_detail_url(company_branch_manager.id)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert CompanyUser.objects.filter(pk=company_branch_manager.id).exists()
+
     def test_delete_other_company_as_owner_fail(
         self, auth_client, company_owner, company, other_company_branch_manager
     ):

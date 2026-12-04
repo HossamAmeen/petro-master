@@ -27,6 +27,15 @@ class TestCompanyBranchManagerRetrieve:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_retrieve_other_company_as_branch_manager_fail(
+        self, role_client, other_company_branch_manager
+    ):
+        response = role_client("company_branch_manager").get(
+            company_branch_managers_detail_url(other_company_branch_manager.id)
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
     def test_retrieve_includes_managed_branches_success(
         self, auth_client, admin_user, company_branch_manager, company, company_branch
     ):

@@ -126,23 +126,19 @@ class TestCompanyOnboarding:
         assert another_owner.status_code == status.HTTP_403_FORBIDDEN
         assert not CompanyBranch.objects.filter(name="Owner Branch").exists()
 
-    def test_branch_manager_created_through_api_is_an_owner_fail(
+    def test_branch_manager_created_through_api_sees_only_their_branch_success(
         self, company, company_owner, company_branch, second_company_branch
     ):
-        """Open issue: `company-branch-managers` POST uses the owner serializer,
-        so the new user is a company owner. `assign-managers` then rejects them,
-        and no endpoint can create a real branch manager."""
         # Given a signed-in company owner
         owner = sign_in("company", company_owner)
 
-        # When they create a "branch manager" and try to assign them
+        # When they create a branch manager, assign them and the manager signs in
         created = owner.post(
             reverse("company-branch-managers-list"),
             {
-                "name": "Would-be Manager",
+                "name": "New Manager",
                 "phone_number": "01544444444",
                 "password": PASSWORD,
-                "company_id": company.id,
             },
             format="json",
         )
@@ -154,15 +150,14 @@ class TestCompanyOnboarding:
         )
         as_manager = login_client("company", manager)
 
-        # Then the new user is really an owner and assignment is rejected
+        # Then the new user is a branch manager of the owner's company
         assert created.status_code == status.HTTP_201_CREATED, created.data
-        assert manager.role == User.UserRoles.CompanyOwner
-        assert assigned.status_code == status.HTTP_400_BAD_REQUEST
-        assert not company_branch.managers.exists()
-        # as an owner they see every branch of the company
+        assert manager.role == User.UserRoles.CompanyBranchManager
+        assert manager.company_id == company.id
+        assert assigned.status_code == status.HTTP_200_OK, assigned.data
+        # and sees only the branch they were assigned
         assert branch_ids(as_manager.get(reverse("company-branches-list"))) == {
-            company_branch.id,
-            second_company_branch.id,
+            company_branch.id
         }
 
     def test_assigned_branch_manager_sees_only_their_branch_success(
@@ -173,7 +168,6 @@ class TestCompanyOnboarding:
         branch_manager_user_factory,
     ):
         # Given a real branch manager and a funded branch
-        # (no endpoint creates a real branch manager, see the test above)
         manager = branch_manager_user_factory()
         company_branch.balance = Decimal("250.00")
         company_branch.save(update_fields=["balance"])

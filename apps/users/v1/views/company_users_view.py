@@ -1,9 +1,11 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 
+from apps.shared.constants import COMPANY_ROLES
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
+    CompanyOwnerPermission,
     CompanyPermission,
     CustomerSupportReadOnlyPermission,
     DashboardPermission,
@@ -53,7 +55,7 @@ class CompanyBranchManagerViewSet(InjectUserMixin, viewsets.ModelViewSet):
     search_fields = ["name", "phone_number", "email"]
 
     def get_queryset(self):
-        if self.request.user.role == User.UserRoles.CompanyOwner:
+        if self.request.user.role in COMPANY_ROLES:
             self.queryset = self.queryset.filter(company=self.request.company_id)
         if self.action == "retrieve":
             self.queryset = self.queryset.prefetch_related("company_branch_managers")
@@ -62,15 +64,19 @@ class CompanyBranchManagerViewSet(InjectUserMixin, viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == "list":
             return ListCompanyBranchManagerSerializer
-        if self.action == "create":
-            return CreateCompanyOwnerSerializer
         if self.action == "retrieve":
             return RetrieveCompanyBranchManagerSerializer
         return CompanyBranchManagerSerializer
 
     def get_permissions(self):
+        # Company users read their own company's managers. Only the company
+        # owner and the dashboard create, change or delete them.
+        if self.request.method in SAFE_METHODS:
+            allowed = [CompanyPermission, DashboardPermission]
+        else:
+            allowed = [CompanyOwnerPermission, DashboardPermission]
         return [
             IsAuthenticated(),
-            EitherPermission([CompanyPermission, DashboardPermission]),
+            EitherPermission(allowed),
             CustomerSupportReadOnlyPermission(),
         ]

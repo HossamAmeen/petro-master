@@ -51,6 +51,18 @@ class TestCompanyBranchManagerList:
         assert company_branch_manager.id in ids
         assert other_company_branch_manager.id not in ids
 
+    def test_list_as_branch_manager_is_company_scoped_success(
+        self, role_client, company_branch_manager, other_company_branch_manager
+    ):
+        response = role_client("company_branch_manager").get(
+            company_branch_managers_list_url(no_paginate="true")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        ids = returned_ids(response)
+        assert company_branch_manager.id in ids
+        assert other_company_branch_manager.id not in ids
+
     def test_list_as_dashboard_sees_all_success(
         self,
         auth_client,

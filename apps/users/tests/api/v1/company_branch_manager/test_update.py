@@ -1,7 +1,7 @@
 import pytest
 from rest_framework import status
 
-from apps.users.models import CompanyBranchManager
+from apps.users.models import CompanyBranchManager, User
 from apps.users.tests.helpers import company_branch_managers_detail_url
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
@@ -80,41 +80,70 @@ class TestCompanyBranchManagerUpdate:
         company_branch_manager.refresh_from_db()
         assert company_branch_manager.check_password("manager-pass-1")
 
-    def test_update_as_dashboard_raises_keyerror_fail(
-        self, auth_client, admin_user, company_branch_manager
+    def test_update_as_dashboard_success(
+        self, auth_client, admin_user, company, other_company, company_branch_manager
     ):
-        """Documents actual (buggy) behavior: for dashboard users
-        `CompanyBranchManagerSerializer.update` reads `validated_data["company_id"]`,
-        but `company_id` is a read-only field, so it is never present and every
-        dashboard PATCH crashes with an unhandled `KeyError` (HTTP 500)."""
-        with pytest.raises(KeyError, match="company_id"):
-            auth_client(admin_user).patch(
-                company_branch_managers_detail_url(company_branch_manager.id),
-                {"name": "Dashboard Rename"},
-                format="json",
-            )
-
-        company_branch_manager.refresh_from_db()
-        assert company_branch_manager.name != "Dashboard Rename"
-
-    def test_update_other_company_manager_as_branch_manager_success(
-        self,
-        auth_client,
-        company,
-        company_branch_manager,
-        other_company_branch_manager,
-        other_company,
-    ):
-        """Documents actual (buggy) behavior: `get_queryset` only scopes company
-        owners, so a company branch manager can edit branch managers of any
-        company."""
-        response = auth_client(company_branch_manager, company_id=company.id).patch(
-            company_branch_managers_detail_url(other_company_branch_manager.id),
-            {"name": "Renamed Across Companies"},
+        response = auth_client(admin_user).patch(
+            company_branch_managers_detail_url(company_branch_manager.id),
+            {"name": "Dashboard Rename", "company_id": other_company.id},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK, response.data
-        other_company_branch_manager.refresh_from_db()
-        assert other_company_branch_manager.name == "Renamed Across Companies"
-        assert other_company_branch_manager.company_id == other_company.id
+        company_branch_manager.refresh_from_db()
+        assert company_branch_manager.name == "Dashboard Rename"
+        # A manager stays in the company it was created in.
+        assert company_branch_manager.company_id == company.id
+
+    def test_update_role_is_read_only_success(
+        self, auth_client, company_owner, company, company_branch_manager
+    ):
+        response = auth_client(company_owner, company_id=company.id).patch(
+            company_branch_managers_detail_url(company_branch_manager.id),
+            {"role": User.UserRoles.Admin},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        company_branch_manager.refresh_from_db()
+        assert company_branch_manager.role == User.UserRoles.CompanyBranchManager
+
+    def test_update_with_other_company_branch_fail(
+        self,
+        auth_client,
+        company_owner,
+        company,
+        company_branch_manager,
+        other_company_branch,
+    ):
+        response = auth_client(company_owner, company_id=company.id).patch(
+            company_branch_managers_detail_url(company_branch_manager.id),
+            {"company_branches": [other_company_branch.id]},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not other_company_branch.managers.exists()
+
+    @pytest.mark.parametrize(
+        "target, payload",
+        [
+            ("company_branch_manager", {"role": User.UserRoles.Admin}),
+            ("other_company_branch_manager", {"password": "taken-over-1"}),
+            ("other_company_branch_manager", {"name": "Renamed Across Companies"}),
+        ],
+    )
+    def test_update_as_branch_manager_fail(self, target, payload, request, role_client):
+        client = role_client("company_branch_manager")
+        manager = request.getfixturevalue(target)
+        name = manager.name
+
+        response = client.patch(
+            company_branch_managers_detail_url(manager.id), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        manager.refresh_from_db()
+        assert manager.role == User.UserRoles.CompanyBranchManager
+        assert manager.name == name
+        assert not manager.check_password("taken-over-1")
