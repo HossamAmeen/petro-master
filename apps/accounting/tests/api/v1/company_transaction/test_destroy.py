@@ -11,9 +11,7 @@ pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
 
 class TestCompanyKhaznaTransactionDestroy:
-    """No action-level permission override exists for `destroy`, so it falls
-    back to the viewset's default `EitherPermission([CompanyPermission,
-    DashboardPermission])` and the same queryset scoping as list/retrieve."""
+    """Only the dashboard writes: company roles read but never delete."""
 
     @pytest.fixture(autouse=True)
     def setup(
@@ -62,15 +60,14 @@ class TestCompanyKhaznaTransactionDestroy:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not CompanyKhaznaTransaction.objects.filter(id=tx.id).exists()
 
-    def test_destroy_company_owner_can_delete_own_company_transaction_success(
-        self, company_owner
-    ):
+    @pytest.mark.parametrize("role", ["company_owner", "company_branch_manager"])
+    def test_destroy_company_role_own_transaction_fail(self, role, role_client):
         tx = self.own_transaction()
-        client = self.auth_client(company_owner, company_id=self.company.id)
 
-        response = self.destroy(tx.id, client=client)
+        response = self.destroy(tx.id, client=role_client(role))
 
-        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert CompanyKhaznaTransaction.objects.filter(id=tx.id).exists()
 
     def test_destroy_company_owner_cannot_delete_other_company_transaction_fail(
         self, company_owner, other_company, other_company_branch
@@ -82,7 +79,7 @@ class TestCompanyKhaznaTransactionDestroy:
 
         response = self.destroy(tx.id, client=client)
 
-        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert response.status_code == status.HTTP_403_FORBIDDEN
         assert CompanyKhaznaTransaction.objects.filter(id=tx.id).exists()
 
     def test_destroy_does_not_reverse_balance_success(self):

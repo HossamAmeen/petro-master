@@ -11,6 +11,8 @@ pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
 
 class TestStationKhaznaTransactionDestroy:
+    """Only the dashboard writes: station roles read but never delete."""
+
     @pytest.fixture(autouse=True)
     def setup(
         self, auth_client, admin_user, station, branch, station_transaction_factory
@@ -52,14 +54,16 @@ class TestStationKhaznaTransactionDestroy:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not StationKhaznaTransaction.objects.filter(id=tx.id).exists()
 
-    def test_destroy_station_owner_can_delete_own_station_transaction_success(
-        self, station_owner
-    ):
+    @pytest.mark.parametrize(
+        "role", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_destroy_station_role_own_transaction_fail(self, role, role_client):
         tx = self.create_transaction()
 
-        response = self.destroy(tx.id, client=self.station_client(station_owner))
+        response = self.destroy(tx.id, client=role_client(role))
 
-        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert StationKhaznaTransaction.objects.filter(id=tx.id).exists()
 
     def test_destroy_station_owner_cannot_delete_other_station_transaction_fail(
         self, station_owner, other_station, other_station_branch
@@ -70,17 +74,8 @@ class TestStationKhaznaTransactionDestroy:
 
         response = self.destroy(tx.id, client=self.station_client(station_owner))
 
-        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert response.status_code == status.HTTP_403_FORBIDDEN
         assert StationKhaznaTransaction.objects.filter(id=tx.id).exists()
-
-    def test_destroy_station_worker_cannot_delete_transaction_created_by_another_user_fail(
-        self, station_worker
-    ):
-        tx = self.create_transaction(created_by=self.admin)
-
-        response = self.destroy(tx.id, client=self.station_client(station_worker))
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_destroy_does_not_reverse_balance_success(self):
         self.branch.balance = Decimal("50.00")

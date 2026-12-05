@@ -1,7 +1,7 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.filters import SearchFilter
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 
 from apps.accounting.api.v1.filters import (
     CompanyKhaznaTransactionFilter,
@@ -58,9 +58,14 @@ class CompanyKhaznaTransactionViewSet(InjectUserMixin, viewsets.ModelViewSet):
     filterset_class = CompanyKhaznaTransactionFilter
 
     def get_permissions(self):
+        # Company users only read: a transaction moves balance when it is
+        # created or approved, so only the dashboard writes.
+        allowed = [DashboardPermission]
+        if self.request.method in SAFE_METHODS:
+            allowed.append(CompanyPermission)
         return [
             IsAuthenticated(),
-            EitherPermission([CompanyPermission, DashboardPermission]),
+            EitherPermission(allowed),
             KhaznaTransactionWritePermission(),
         ]
 
@@ -113,9 +118,14 @@ class StationKhaznaTransactionViewSet(InjectUserMixin, viewsets.ModelViewSet):
         return ListStationKhaznaTransactionSerializer
 
     def get_permissions(self):
+        # Station users only read: a transaction moves balance when it is
+        # created or approved, so only the dashboard writes.
+        allowed = [DashboardPermission]
+        if self.request.method in SAFE_METHODS:
+            allowed.append(StationPermission)
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            EitherPermission(allowed),
             KhaznaTransactionWritePermission(),
         ]
 

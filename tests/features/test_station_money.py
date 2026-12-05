@@ -139,13 +139,12 @@ class TestStationMoney:
 
         assert fresh_balance(self.station) == ZERO
 
-    def test_station_worker_can_approve_a_station_credit_success(self):
-        """Open issue: every station role may create khazna transactions,
-        including already-approved ones, so a worker can credit a branch."""
+    def test_station_worker_cannot_credit_a_station_branch_fail(self):
+        """Only the dashboard writes khazna transactions; station roles read."""
         # Given a signed-in station worker (from setup)
         # When they post an already-approved credit
         response = self.credit(self.worker, "5000.00")
 
-        # Then the branch is credited without any dashboard review
-        assert response.status_code == status.HTTP_201_CREATED, response.data
-        assert fresh_balance(self.branch) == Decimal("5000.00")
+        # Then it is refused and the branch is not credited
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert fresh_balance(self.branch) == ZERO

@@ -117,7 +117,40 @@ class TestStationKhaznaTransactionUpdate:
             client=client,
         )
 
-        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        tx.refresh_from_db()
+        assert tx.status == "pending"
+
+    @pytest.mark.parametrize(
+        "role", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_update_station_role_approving_own_transaction_fail(
+        self, role, role_client
+    ):
+        tx = self.create_transaction(status="pending", is_incoming=False)
+
+        response = self.update(
+            tx.id, self.full_payload("approved"), client=role_client(role)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        tx.refresh_from_db()
+        assert tx.status == "pending"
+        self.branch.refresh_from_db()
+        assert self.branch.balance == Decimal("0.00")
+
+    @pytest.mark.parametrize("amount", ["0.00", "-10.00"])
+    def test_update_non_positive_amount_fail(self, amount):
+        tx = self.create_transaction(status="pending")
+
+        response = self.update(
+            tx.id, {**self.full_payload("pending"), "amount": amount}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["errors"][0]["field"] == "amount"
+        tx.refresh_from_db()
+        assert tx.amount == Decimal("10.00")
 
     def test_update_status_to_declined_does_not_touch_balance_or_notify_success(
         self, auth_client, admin_user, station, branch, station_transaction_factory

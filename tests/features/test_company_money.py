@@ -277,13 +277,12 @@ class TestCompanyMoney:
 
         assert fresh_balance(self.branch) == ZERO
 
-    def test_company_owner_can_approve_their_own_topup_success(self):
-        """Open issue: company roles may create khazna transactions, including
-        already-approved ones, so an owner can credit their own branch."""
+    def test_company_owner_cannot_top_up_their_own_branch_fail(self):
+        """Only the dashboard writes khazna transactions; company roles read."""
         # Given a signed-in company owner (from setup)
         # When they post an already-approved top-up
         response = self.top_up(self.owner, "5000.00")
 
-        # Then the branch is credited without any dashboard review
-        assert response.status_code == status.HTTP_201_CREATED, response.data
-        assert fresh_balance(self.branch) == Decimal("5000.00")
+        # Then it is refused and the branch is not credited
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert fresh_balance(self.branch) == ZERO

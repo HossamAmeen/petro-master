@@ -50,19 +50,49 @@ class TestStationKhaznaTransactionCreate:
         assert tx.station_id == self.station.id
         assert tx.station_branch_id == self.branch.id
 
-    def test_create_station_owner_success(self, station_owner):
-        client = self.auth_client(station_owner, station_id=self.station.id)
+    @pytest.mark.parametrize(
+        "role", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_create_station_role_fail(self, role, role_client):
+        response = self.create(client=role_client(role))
 
-        response = self.create(client=client)
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert not StationKhaznaTransaction.objects.exists()
+
+    def test_create_approved_by_station_worker_fail(self, role_client):
+        """A worker must not credit a station branch."""
+        self.set_branch_balance("100.00")
+
+        response = self.create(
+            client=role_client("station_worker"),
+            status="approved",
+            is_incoming=False,
+            amount="750000.00",
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert not StationKhaznaTransaction.objects.exists()
+        self.branch.refresh_from_db()
+        assert self.branch.balance == Decimal("100.00")
+
+    @pytest.mark.parametrize("amount", ["0", "0.00", "-5.00"])
+    def test_create_non_positive_amount_fail(self, amount):
+        self.set_branch_balance("100.00")
+
+        response = self.create(status="approved", is_incoming=False, amount=amount)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["errors"][0]["field"] == "amount"
+        assert not StationKhaznaTransaction.objects.exists()
+        self.branch.refresh_from_db()
+        assert self.branch.balance == Decimal("100.00")
+
+    def test_create_smallest_amount_success(self):
+        response = self.create(amount="0.01")
 
         assert response.status_code == status.HTTP_201_CREATED
-
-    def test_create_station_worker_success(self, station_worker):
-        client = self.auth_client(station_worker, station_id=self.station.id)
-
-        response = self.create(client=client)
-
-        assert response.status_code == status.HTTP_201_CREATED
+        tx = StationKhaznaTransaction.objects.get(id=response.data["id"])
+        assert tx.amount == Decimal("0.01")
 
     def test_create_missing_station_branch_raises_keyerror_fail(self):
         """Documents actual (buggy) behavior: unlike the company create

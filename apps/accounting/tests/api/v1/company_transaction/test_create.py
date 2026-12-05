@@ -50,19 +50,53 @@ class TestCompanyKhaznaTransactionCreate:
         assert tx.company_id == self.company.id
         assert tx.company_branch_id == self.company_branch.id
 
-    def test_create_company_owner_success(self, company_owner):
-        client = self.auth_client(company_owner, company_id=self.company.id)
+    @pytest.mark.parametrize("role", ["company_owner", "company_branch_manager"])
+    def test_create_company_role_fail(self, role, role_client):
+        response = self.create(client=role_client(role))
 
-        response = self.create(client=client)
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert not CompanyKhaznaTransaction.objects.exists()
+
+    def test_create_approved_for_other_company_by_company_owner_fail(
+        self, role_client, other_company, other_company_branch
+    ):
+        """A company owner must not credit another company's branch."""
+        client = role_client("company_owner")
+
+        response = self.create(
+            client=client,
+            payload=create_payload(
+                other_company,
+                other_company_branch,
+                amount="1000000.00",
+                status="approved",
+                is_incoming=False,
+            ),
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert not CompanyKhaznaTransaction.objects.exists()
+        other_company_branch.refresh_from_db()
+        assert other_company_branch.balance == Decimal("0.00")
+
+    @pytest.mark.parametrize("amount", ["0", "0.00", "-5.00"])
+    def test_create_non_positive_amount_fail(self, amount):
+        self.set_branch_balance("100.00")
+
+        response = self.create(status="approved", is_incoming=False, amount=amount)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["errors"][0]["field"] == "amount"
+        assert not CompanyKhaznaTransaction.objects.exists()
+        self.company_branch.refresh_from_db()
+        assert self.company_branch.balance == Decimal("100.00")
+
+    def test_create_smallest_amount_success(self):
+        response = self.create(amount="0.01")
 
         assert response.status_code == status.HTTP_201_CREATED
-
-    def test_create_company_branch_manager_success(self, company_branch_manager):
-        client = self.auth_client(company_branch_manager, company_id=self.company.id)
-
-        response = self.create(client=client)
-
-        assert response.status_code == status.HTTP_201_CREATED
+        tx = CompanyKhaznaTransaction.objects.get(id=response.data["id"])
+        assert tx.amount == Decimal("0.01")
 
     def test_create_missing_company_branch_fail(self):
         """`company_branch` is redeclared with `required=True` on the create

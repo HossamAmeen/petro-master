@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F
 
@@ -21,7 +24,14 @@ class KhaznaTransaction(AbstractBaseModel):
         null=True,
         blank=True,
     )
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    # The API and the admin forms refuse zero and negative amounts; the
+    # direction is `is_incoming`. Internal rows written with objects.create()
+    # (zero fees, for example) are not validated.
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
     status = models.CharField(
         max_length=20,
         choices=TransactionStatus.choices,
