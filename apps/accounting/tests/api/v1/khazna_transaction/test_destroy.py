@@ -3,60 +3,36 @@ from rest_framework import status
 
 from apps.accounting.models import KhaznaTransaction
 
-from .helpers import transaction_detail_url
+from .helpers import COMPANY_AND_STATION_USERS, DASHBOARD_USERS, transaction_detail_url
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
 
 class TestKhaznaTransactionDestroy:
-    """Unlike `CarOperationViewSet`, `KhaznaTransactionViewSet` does not
-    disable deletion; any authenticated user except customer support can
-    delete any transaction."""
+    """The base endpoint is read-only, so nobody deletes a transaction
+    through it."""
 
     @pytest.fixture(autouse=True)
-    def setup(self, auth_client, admin_user, khazna_transaction_factory):
-        self.auth_client = auth_client
-        self.admin_client = auth_client(admin_user)
-        self.create_transaction = khazna_transaction_factory
-
-    def destroy(self, pk, client=None):
-        return (client or self.admin_client).delete(transaction_detail_url(pk))
+    def setup(self, khazna_transaction_factory):
+        self.tx = khazna_transaction_factory()
+        self.url = transaction_detail_url(self.tx.id)
 
     def test_destroy_unauthenticated_fail(self, api_client):
-        tx = self.create_transaction()
-
-        response = self.destroy(tx.id, client=api_client)
+        response = api_client.delete(self.url)
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
-        assert KhaznaTransaction.objects.filter(id=tx.id).exists()
+        assert KhaznaTransaction.objects.filter(id=self.tx.id).exists()
 
-    def test_destroy_not_found_fail(self):
-        response = self.destroy(999999)
+    @pytest.mark.parametrize("user", DASHBOARD_USERS)
+    def test_destroy_dashboard_user_not_allowed_fail(self, role_client, user):
+        response = role_client(user).delete(self.url)
 
-        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+        assert KhaznaTransaction.objects.filter(id=self.tx.id).exists()
 
-    def test_destroy_dashboard_user_success(self):
-        tx = self.create_transaction()
-
-        response = self.destroy(tx.id)
-
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-        assert not KhaznaTransaction.objects.filter(id=tx.id).exists()
-
-    def test_destroy_station_worker_can_delete_any_transaction_success(
-        self, station_worker, branch
-    ):
-        tx = self.create_transaction()
-        client = self.auth_client(station_worker, station_id=branch.station_id)
-
-        response = self.destroy(tx.id, client=client)
-
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-
-    def test_destroy_customer_support_fail(self, customer_support_user):
-        tx = self.create_transaction()
-
-        response = self.destroy(tx.id, client=self.auth_client(customer_support_user))
+    @pytest.mark.parametrize("user", COMPANY_AND_STATION_USERS)
+    def test_destroy_company_or_station_user_fail(self, role_client, user):
+        response = role_client(user).delete(self.url)
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-        assert KhaznaTransaction.objects.filter(id=tx.id).exists()
+        assert KhaznaTransaction.objects.filter(id=self.tx.id).exists()

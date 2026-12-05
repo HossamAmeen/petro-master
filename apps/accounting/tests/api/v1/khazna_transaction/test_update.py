@@ -1,85 +1,61 @@
+from decimal import Decimal
+
 import pytest
 from rest_framework import status
 
 from apps.accounting.models import KhaznaTransaction
 
-from .helpers import transaction_detail_url
+from .helpers import COMPANY_AND_STATION_USERS, DASHBOARD_USERS, transaction_detail_url
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
 
 class TestKhaznaTransactionUpdate:
-    """The base serializer is a plain `ModelSerializer` with no `validate`
-    override and no balance side effects, unlike the company/station child
-    serializers."""
+    """The base endpoint is read-only: a transaction is approved or changed
+    through the company and station endpoints, which guard the status and
+    move the balance."""
 
     @pytest.fixture(autouse=True)
-    def setup(self, auth_client, admin_user, khazna_transaction_factory):
-        self.admin_client = auth_client(admin_user)
-        self.create_transaction = khazna_transaction_factory
-
-    def update(self, pk, payload, client=None):
-        return (client or self.admin_client).patch(
-            transaction_detail_url(pk), payload, format="json"
+    def setup(self, khazna_transaction_factory):
+        self.tx = khazna_transaction_factory(
+            amount=Decimal("500.00"),
+            status=KhaznaTransaction.TransactionStatus.PENDING,
         )
+        self.url = transaction_detail_url(self.tx.id)
+        self.payload = {
+            "amount": "1.00",
+            "status": KhaznaTransaction.TransactionStatus.APPROVED,
+            "created_by": self.tx.created_by_id,
+        }
 
-    def test_update_unauthenticated_fail(self, api_client):
-        tx = self.create_transaction()
-
-        response = self.update(tx.id, {"status": "approved"}, client=api_client)
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-    def test_update_not_found_fail(self):
-        response = self.update(999999, {"status": "approved"})
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-
-    def test_update_status_success(self):
-        tx = self.create_transaction(status=KhaznaTransaction.TransactionStatus.PENDING)
-
-        response = self.update(tx.id, {"status": "approved"})
-
-        assert response.status_code == status.HTTP_200_OK
-        tx.refresh_from_db()
-        assert tx.status == KhaznaTransaction.TransactionStatus.APPROVED
-
-    def test_update_can_be_reopened_after_approval_success(self):
-        """No guard against re-editing an already approved/declined base
-        transaction (that guard only exists on the company/station child
-        serializers)."""
-        tx = self.create_transaction(
-            status=KhaznaTransaction.TransactionStatus.APPROVED
-        )
-
-        response = self.update(tx.id, {"status": "pending"})
-
-        assert response.status_code == status.HTTP_200_OK
-        tx.refresh_from_db()
-        assert tx.status == KhaznaTransaction.TransactionStatus.PENDING
-
-    def test_update_duplicate_reference_code_fail(self):
-        self.create_transaction(reference_code="TAKEN")
-        tx = self.create_transaction(reference_code="FREE")
-
-        response = self.update(tx.id, {"reference_code": "TAKEN"})
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.data["errors"][0]["field"] == "reference_code"
+    def assert_unchanged(self):
+        self.tx.refresh_from_db()
+        assert self.tx.amount == Decimal("500.00")
+        assert self.tx.status == KhaznaTransaction.TransactionStatus.PENDING
 
     @pytest.mark.parametrize("method", ["patch", "put"])
-    def test_update_customer_support_fail(
-        self, method, auth_client, customer_support_user
-    ):
-        tx = self.create_transaction(status=KhaznaTransaction.TransactionStatus.PENDING)
-        client = auth_client(customer_support_user)
+    def test_update_unauthenticated_fail(self, api_client, method):
+        response = getattr(api_client, method)(self.url, self.payload, format="json")
 
-        response = getattr(client, method)(
-            transaction_detail_url(tx.id),
-            {"amount": tx.amount, "created_by": tx.created_by_id, "status": "approved"},
-            format="json",
-        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        self.assert_unchanged()
+
+    @pytest.mark.parametrize("method", ["patch", "put"])
+    @pytest.mark.parametrize("user", DASHBOARD_USERS)
+    def test_update_dashboard_user_not_allowed_fail(self, role_client, user, method):
+        client = role_client(user)
+
+        response = getattr(client, method)(self.url, self.payload, format="json")
+
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+        self.assert_unchanged()
+
+    @pytest.mark.parametrize("method", ["patch", "put"])
+    @pytest.mark.parametrize("user", COMPANY_AND_STATION_USERS)
+    def test_update_company_or_station_user_fail(self, role_client, user, method):
+        client = role_client(user)
+
+        response = getattr(client, method)(self.url, self.payload, format="json")
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-        tx.refresh_from_db()
-        assert tx.status == KhaznaTransaction.TransactionStatus.PENDING
+        self.assert_unchanged()

@@ -26,7 +26,6 @@ from apps.shared.constants import COMPANY_ROLES, DASHBOARD_ROLES
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CompanyPermission,
-    CustomerSupportReadOnlyPermission,
     DashboardPermission,
     EitherPermission,
     KhaznaTransactionWritePermission,
@@ -35,17 +34,13 @@ from apps.shared.permissions import (
 from apps.users.models import User
 
 
-class KhaznaTransactionViewSet(viewsets.ModelViewSet):
+class KhaznaTransactionViewSet(viewsets.ReadOnlyModelViewSet):
+    # Every company and station transaction, unscoped, so only the dashboard
+    # reads it. Writes go through the company and station viewsets, which
+    # move the balance.
     queryset = KhaznaTransaction.objects.order_by("-id")
     serializer_class = KhaznaTransactionSerializer
-    permission_classes = [IsAuthenticated, CustomerSupportReadOnlyPermission]
-
-    def get_queryset(self):
-        if self.request.user.role == User.UserRoles.CompanyOwner:
-            return self.queryset.filter(company=self.request.company_id)
-        if self.request.user.role == User.UserRoles.CompanyBranchManager:
-            return self.queryset.filter(company=self.request.company_id)
-        return self.queryset
+    permission_classes = [IsAuthenticated, DashboardPermission]
 
 
 class CompanyKhaznaTransactionViewSet(InjectUserMixin, viewsets.ModelViewSet):
