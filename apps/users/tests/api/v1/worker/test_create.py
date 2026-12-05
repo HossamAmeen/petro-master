@@ -54,6 +54,42 @@ class TestWorkerCreate:
         assert created.check_password("password123")
         assert created.email == payload["email"]
 
+    def test_create_as_worker_fail(self, role_client, worker_payload_factory):
+        client = role_client("station_worker")
+        before = Worker.objects.count()
+
+        response = client.post(
+            workers_list_url(), worker_payload_factory(), format="json"
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert Worker.objects.count() == before
+
+    def test_create_unmanaged_branch_as_branch_manager_fail(
+        self, role_client, second_station_branch, worker_payload_factory
+    ):
+        client = role_client("branch_manager")
+        payload = worker_payload_factory(station_branch=second_station_branch.id)
+
+        response = client.post(workers_list_url(), payload, format="json")
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not Worker.objects.filter(phone_number=payload["phone_number"]).exists()
+
+    def test_create_managed_branch_as_branch_manager_success(
+        self, role_client, branch, worker_payload_factory
+    ):
+        payload = worker_payload_factory()
+
+        response = role_client("branch_manager").post(
+            workers_list_url(), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        created = Worker.objects.get(phone_number=payload["phone_number"])
+        assert created.station_branch_id == branch.id
+        assert created.role == User.UserRoles.StationWorker
+
     def test_create_as_dashboard_success(
         self, auth_client, admin_user, branch, worker_payload_factory
     ):

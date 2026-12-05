@@ -3,11 +3,13 @@ from rest_framework import filters, viewsets
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 
 from apps.shared.base_exception_class import CustomValidationError
-from apps.shared.constants import STATION_ROLES
+from apps.shared.constants import STATION_ADMIN_ROLES, STATION_ROLES
 from apps.shared.permissions import (
     CustomerSupportReadOnlyPermission,
     DashboardPermission,
     EitherPermission,
+    StationBranchManagerPermission,
+    StationOwnerPermission,
     StationPermission,
 )
 from apps.users.models import StationOwner, User, Worker
@@ -71,14 +73,20 @@ class StationBranchManagerViewSet(viewsets.ModelViewSet):
     search_fields = ["name", "phone_number", "email"]
 
     def get_permissions(self):
+        # Station owners and branch managers read their station's managers;
+        # only the owner and the dashboard create, change or delete them.
+        # Workers have no access.
+        allowed = [StationOwnerPermission, DashboardPermission]
+        if self.request.method in SAFE_METHODS:
+            allowed.append(StationBranchManagerPermission)
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            EitherPermission(allowed),
             CustomerSupportReadOnlyPermission(),
         ]
 
     def get_queryset(self):
-        if self.request.user.role == User.UserRoles.StationOwner:
+        if self.request.user.role in STATION_ADMIN_ROLES:
             return self.queryset.filter(station=self.request.station_id)
         return self.queryset
 
@@ -101,21 +109,29 @@ class WorkerViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_class = WorkerFilter
     search_fields = ["name", "phone_number", "email"]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
+        # Workers have no access: owners manage their station's workers and
+        # branch managers the workers of the branches they manage.
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            EitherPermission(
+                [
+                    StationOwnerPermission,
+                    StationBranchManagerPermission,
+                    DashboardPermission,
+                ]
+            ),
             CustomerSupportReadOnlyPermission(),
         ]
 
     def get_serializer_class(self):
-        if self.request.method == "GET":
-            return ListWorkerSerializer
         if self.request.method == "POST":
             return CreateWorkerSerializer
         if self.request.method == "PATCH":
             return UpdateWorkerSerializer
+        return ListWorkerSerializer
 
     def get_queryset(self):
         if self.request.user.role == User.UserRoles.StationOwner:

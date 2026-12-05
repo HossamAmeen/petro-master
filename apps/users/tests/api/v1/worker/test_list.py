@@ -25,6 +25,11 @@ class TestWorkerList:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_list_as_worker_fail(self, role_client, other_station_worker):
+        response = role_client("station_worker").get(workers_list_url())
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
     def test_list_as_admin_sees_all_success(
         self, auth_client, admin_user, station_worker, other_station_worker
     ):

@@ -171,6 +171,25 @@ def other_station_owner(db, admin_user, other_station):
 
 
 @pytest.fixture
+def other_station_branch_manager(db, admin_user, other_station, other_station_branch):
+    from apps.users.models import StationBranchManager
+
+    manager = StationOwner.objects.create(
+        name="Other Station Branch Manager",
+        phone_number="01600000006",
+        email="other_station_branch_manager@example.com",
+        password="password123",
+        role=User.UserRoles.StationBranchManager,
+        station=other_station,
+        created_by=admin_user,
+    )
+    StationBranchManager.objects.create(
+        station_branch=other_station_branch, user=manager, created_by=admin_user
+    )
+    return manager
+
+
+@pytest.fixture
 def other_station_worker(db, admin_user, other_station_branch):
     return Worker.objects.create(
         name="Other Worker",

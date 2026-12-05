@@ -53,6 +53,23 @@ class TestStationBranchManagerList:
         assert branch_manager.id in ids
         assert other_manager.id not in ids
 
+    def test_list_as_branch_manager_is_station_scoped_success(
+        self, role_client, branch_manager, other_station_branch_manager
+    ):
+        response = role_client("branch_manager").get(
+            station_branch_managers_list_url(no_paginate="true")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        ids = returned_ids(response)
+        assert branch_manager.id in ids
+        assert other_station_branch_manager.id not in ids
+
+    def test_list_as_worker_fail(self, role_client):
+        response = role_client("station_worker").get(station_branch_managers_list_url())
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
     def test_list_as_dashboard_sees_all_success(
         self, auth_client, admin_user, branch_manager, other_station, station
     ):

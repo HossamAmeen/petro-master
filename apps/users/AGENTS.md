@@ -68,8 +68,8 @@ All under `/api/v1/users/`:
 | `/company-owners/` | `CompanyOwnerViewSet` | Dashboard |
 | `/company-branch-managers/` | `CompanyBranchManagerViewSet` | Read: Company (own company) or Dashboard. Write: Company owner or Dashboard |
 | `/station-owners/` | `StationOwnerViewSet` | Read: Station (own station) or Dashboard. Write: Dashboard only |
-| `/station-branch-managers/` | `StationBranchManagerViewSet` | Station or Dashboard |
-| `/workers/` | `WorkerViewSet` | Station or Dashboard |
+| `/station-branch-managers/` | `StationBranchManagerViewSet` | Read: Station owner or branch manager (own station) or Dashboard. Write: Station owner or Dashboard |
+| `/workers/` | `WorkerViewSet` | Station owner (own station), branch manager (managed branches) or Dashboard; no PUT |
 | `/supervisors/` | `SupervisorViewSet` | Admin |
 | `/firebase-tokens/` | `FirebaseTokenViewSet` (POST, DELETE, `delete-by-token`) | Authenticated |
 
@@ -152,7 +152,7 @@ client = auth_client(user, company_id=co.id)  # With company_id claim
 
 ### What to cover
 - Unauthenticated 401 and wrong-role 403 for every ViewSet
-- Admin-only dashboard users, customer support, finance, and supervisors; dashboard-only company owners; company branch managers (company roles read their own company; only owners and the dashboard write); station+dashboard station users/workers
+- Admin-only dashboard users, customer support, finance, and supervisors; dashboard-only company owners; company branch managers (company roles read their own company; only owners and the dashboard write); station owner/branch manager + dashboard for station managers and workers (workers themselves get 403)
 - Password hashing, default `{phone}@petro.com` email, search/filters, and worker/manager branch scoping
 - Firebase tokens are current-user scoped; `delete-by-token` must not remove another user's token
 - `CompanyBranchManagerViewSet` creates with `CompanyBranchManagerSerializer`: the role is always `company_branch_manager`, never sent by the client, and assigned branches must belong to the manager's company

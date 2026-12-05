@@ -91,6 +91,80 @@ class TestStationBranchManagerCreate:
         created = StationOwner.objects.get(phone_number=payload["phone_number"])
         assert created.station_id == station.id
 
+    @pytest.mark.parametrize("role_fixture", ["branch_manager", "station_worker"])
+    def test_create_as_branch_manager_or_worker_fail(
+        self,
+        role_fixture,
+        role_client,
+        other_station,
+        station_branch_manager_payload_factory,
+    ):
+        client = role_client(role_fixture)
+        payload = station_branch_manager_payload_factory(station_id=other_station.id)
+        payload.pop("station_branches")
+
+        response = client.post(
+            station_branch_managers_list_url(), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert not StationOwner.objects.filter(
+            phone_number=payload["phone_number"]
+        ).exists()
+
+    def test_create_as_station_owner_ignores_sent_station_success(
+        self,
+        role_client,
+        station,
+        other_station,
+        station_branch_manager_payload_factory,
+    ):
+        payload = station_branch_manager_payload_factory(station_id=other_station.id)
+
+        response = role_client("station_owner").post(
+            station_branch_managers_list_url(), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        created = StationOwner.objects.get(phone_number=payload["phone_number"])
+        assert created.station_id == station.id
+
+    def test_create_as_station_owner_with_other_station_branch_fail(
+        self,
+        role_client,
+        other_station_branch,
+        station_branch_manager_payload_factory,
+    ):
+        payload = station_branch_manager_payload_factory(
+            station_branches=[other_station_branch.id]
+        )
+        payload.pop("station_id")
+
+        response = role_client("station_owner").post(
+            station_branch_managers_list_url(), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not StationOwner.objects.filter(
+            phone_number=payload["phone_number"]
+        ).exists()
+        assert not other_station_branch.managers.exists()
+
+    def test_create_dashboard_unknown_station_fail(
+        self, auth_client, admin_user, station_branch_manager_payload_factory
+    ):
+        payload = station_branch_manager_payload_factory(station_id=999999)
+        payload.pop("station_branches")
+
+        response = auth_client(admin_user).post(
+            station_branch_managers_list_url(), payload, format="json"
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not StationOwner.objects.filter(
+            phone_number=payload["phone_number"]
+        ).exists()
+
     def test_create_dashboard_without_station_id_fail(
         self, auth_client, admin_user, station_branch_manager_payload_factory
     ):
