@@ -94,15 +94,13 @@ class TestCompanyBranchRetrieve:
         assert response.status_code == status.HTTP_200_OK
         assert response.data["id"] == company_branch.id
 
-    def test_retrieve_any_branch_as_station_worker_success(
-        self, auth_client, station_worker, station, other_company_branch
-    ):
-        response = auth_client(station_worker, station_id=station.id).get(
-            branch_detail_url(other_company_branch.id)
-        )
+    @pytest.mark.parametrize(
+        "user", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_retrieve_as_station_role_fail(self, role_client, company_branch, user):
+        response = role_client(user).get(branch_detail_url(company_branch.id))
 
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == other_company_branch.id
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_retrieve_unknown_branch_fail(self, auth_client, admin_user):
         response = auth_client(admin_user).get(branch_detail_url(999_999))

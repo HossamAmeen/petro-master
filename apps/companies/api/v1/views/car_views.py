@@ -34,7 +34,7 @@ from apps.companies.models.company_models import Car, Driver
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
-from apps.shared.constants import COMPANY_ROLES, DASHBOARD_ROLES
+from apps.shared.constants import COMPANY_ROLES
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CompanyOrDashboardPermission,
@@ -95,11 +95,10 @@ class CarViewSet(InjectUserMixin, viewsets.ModelViewSet):
             return ListCarSerializer
         if self.request.method == "POST":
             return CarCreationSerializer
-        if self.request.method == "PATCH":
-            if self.request.user.role in COMPANY_ROLES:
-                return CarUpdateWithCompanySerializer
-            if self.request.user.role in DASHBOARD_ROLES:
-                return CarSerializer
+        # PUT as well as PATCH: company users never write the code, the
+        # balance or the balance lock.
+        if self.request.user.role in COMPANY_ROLES:
+            return CarUpdateWithCompanySerializer
         return CarSerializer
 
     def get_queryset(self):

@@ -189,10 +189,8 @@ class TestCompanyBranchAssignManagers:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_assign_managers_get_not_allowed_fail(
-        self, auth_client, company_owner, company, company_branch
+        self, auth_client, admin_user, company_branch
     ):
-        response = auth_client(company_owner, company_id=company.id).get(
-            assign_managers_url(company_branch.id)
-        )
+        response = auth_client(admin_user).get(assign_managers_url(company_branch.id))
 
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED

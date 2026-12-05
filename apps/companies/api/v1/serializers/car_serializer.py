@@ -7,9 +7,11 @@ from rest_framework import serializers
 from apps.companies.api.v1.serializers.branch_serializers import (
     SingleBranchWithDistrictSerializer,
 )
-from apps.companies.models.company_models import Car, CarCode
+from apps.companies.models.company_models import Car, CarCode, CompanyBranch
 from apps.shared.base_exception_class import CustomValidationError
+from apps.shared.constants import COMPANY_ROLES
 from apps.stations.api.v1.serializers import ServiceNameSerializer
+from apps.users.models import User
 from apps.utilities.serializers import BalanceUpdateSerializer
 
 FUEL_TYPE_CHOICES = {
@@ -51,10 +53,30 @@ class CarSerializer(serializers.ModelSerializer):
     class Meta:
         model = Car
         fields = "__all__"
-        read_only_fields = ["created_by", "updated_by"]
+        # The balance moves only through update-balance and operations.
+        read_only_fields = ["created_by", "updated_by", "balance"]
+
+    def _is_allowed_branch(self, branch):
+        # Company users put cars only in their own company's branches, and a
+        # branch manager only in a branch it manages.
+        request = self.context["request"]
+        if request.user.role not in COMPANY_ROLES:
+            return True
+        branches = CompanyBranch.objects.filter(
+            id=branch.id, company_id=request.company_id
+        )
+        if request.user.role == User.UserRoles.CompanyBranchManager:
+            branches = branches.filter(managers__user=request.user)
+        return branches.exists()
 
     def validate(self, attrs):
         super().validate(attrs)
+        if "branch" in attrs and not self._is_allowed_branch(attrs["branch"]):
+            raise CustomValidationError(
+                message="الفرع غير موجود في الشركة",
+                code="invalid",
+                errors=[],
+            )
         permitted_fuel_amount = attrs.get(
             "permitted_fuel_amount",
             getattr(self.instance, "permitted_fuel_amount", None),

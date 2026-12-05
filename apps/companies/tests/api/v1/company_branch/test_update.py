@@ -8,6 +8,14 @@ from apps.geo.models import District
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
+COMPANY_AND_STATION_USERS = [
+    "company_owner",
+    "company_branch_manager",
+    "station_owner",
+    "branch_manager",
+    "station_worker",
+]
+
 
 def branch_detail_url(branch_id):
     return reverse("company-branches-detail", kwargs={"pk": branch_id})
@@ -52,45 +60,25 @@ class TestCompanyBranchUpdate:
         assert company_branch.fees == Decimal("7.50")
         assert company_branch.cash_request_fees == Decimal("3.00")
 
-    def test_partial_update_owned_branch_as_company_owner_success(
-        self, auth_client, company_owner, company, company_branch
+    @pytest.mark.parametrize("method", ["patch", "put"])
+    @pytest.mark.parametrize("user", COMPANY_AND_STATION_USERS)
+    def test_update_as_company_or_station_role_fail(
+        self, role_client, company, company_branch, user, method
     ):
-        response = auth_client(company_owner, company_id=company.id).patch(
+        """Only the dashboard edits a branch. A company owner used to set its
+        own branch balance this way, and a station user any branch's."""
+        original_balance = company_branch.balance
+
+        response = getattr(role_client(user), method)(
             branch_detail_url(company_branch.id),
-            {"name": "Owner Updated Branch"},
+            {"name": "Forbidden", "company": company.id, "balance": "999999.00"},
             format="json",
         )
 
-        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.status_code == status.HTTP_403_FORBIDDEN
         company_branch.refresh_from_db()
-        assert company_branch.name == "Owner Updated Branch"
-        assert company_branch.updated_by_id == company_owner.id
-
-    def test_partial_update_other_company_branch_as_owner_fail(
-        self, auth_client, company_owner, company, other_company_branch
-    ):
-        response = auth_client(company_owner, company_id=company.id).patch(
-            branch_detail_url(other_company_branch.id),
-            {"name": "Forbidden"},
-            format="json",
-        )
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        other_company_branch.refresh_from_db()
-        assert other_company_branch.name != "Forbidden"
-
-    def test_partial_update_unmanaged_branch_as_branch_manager_fail(
-        self, auth_client, company_branch_manager, company, second_company_branch
-    ):
-        response = auth_client(company_branch_manager, company_id=company.id).patch(
-            branch_detail_url(second_company_branch.id),
-            {"name": "Forbidden"},
-            format="json",
-        )
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        second_company_branch.refresh_from_db()
-        assert second_company_branch.name != "Forbidden"
+        assert company_branch.name != "Forbidden"
+        assert company_branch.balance == original_balance
 
     def test_partial_update_district_ignored_success(
         self, auth_client, admin_user, company_branch, geo_data
@@ -108,18 +96,24 @@ class TestCompanyBranchUpdate:
         company_branch.refresh_from_db()
         assert company_branch.district_id == original_district_id
 
-    def test_partial_update_balance_success(
+    def test_partial_update_balance_ignored_success(
         self, auth_client, admin_user, company_branch
     ):
+        """The balance moves only through update-balance and khazna
+        transactions, so the dashboard edit form cannot set it either."""
+        original_balance = company_branch.balance
+
         response = auth_client(admin_user).patch(
             branch_detail_url(company_branch.id),
-            {"balance": "125.50"},
+            {"name": "Renamed", "balance": "125.50"},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK, response.data
         company_branch.refresh_from_db()
-        assert company_branch.balance == Decimal("125.50")
+        assert company_branch.name == "Renamed"
+        assert company_branch.balance == original_balance
+        assert company_branch.balance != Decimal("125.50")
 
     @pytest.mark.parametrize(
         ("field", "invalid_value"),

@@ -7,6 +7,7 @@ and branch-manager clients and the entities they act on live in ``setup``.
 from decimal import Decimal
 
 import pytest
+from django.urls import reverse
 from rest_framework import status
 
 from apps.accounting.models import CompanyKhaznaTransaction
@@ -16,7 +17,11 @@ from apps.accounting.tests.api.v1.company_transaction.helpers import (
     create_payload,
 )
 from apps.companies.models.company_models import Car
-from apps.companies.tests.api.v1.car.helpers import update_balance_url
+from apps.companies.tests.api.v1.car.helpers import (
+    car_detail_url,
+    car_list_url,
+    update_balance_url,
+)
 from apps.companies.tests.helpers import set_balance
 from apps.notifications.models import Notification
 from apps.stations.tests.helpers import notification_user_ids
@@ -286,3 +291,46 @@ class TestCompanyMoney:
         # Then it is refused and the branch is not credited
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert fresh_balance(self.branch) == ZERO
+
+    def test_company_owner_cannot_write_a_balance_directly_fail(self, car_code_factory):
+        """Balances move only through update-balance and khazna transactions."""
+        # Given a signed-in company owner (from setup) and their car's fields
+        car = self.car
+        car_fields = {
+            "plate_color": car.plate_color,
+            "color": car.color,
+            "model_year": car.model_year,
+            "brand": car.brand,
+            "is_with_odometer": car.is_with_odometer,
+            "tank_capacity": car.tank_capacity,
+            "permitted_fuel_amount": car.permitted_fuel_amount,
+            "number_of_fuelings_per_day": car.number_of_fuelings_per_day,
+            "number_of_washes_per_month": car.number_of_washes_per_month,
+            "branch": self.branch.id,
+        }
+
+        # When they patch their branch balance, put their car with a balance
+        # and create a car with a balance
+        branch_patch = self.owner.patch(
+            reverse("company-branches-detail", kwargs={"pk": self.branch.id}),
+            {"balance": "999999.00"},
+            format="json",
+        )
+        car_put = self.owner.put(
+            car_detail_url(car.id),
+            {**car_fields, "balance": "999999.00"},
+            format="json",
+        )
+        car_post = self.owner.post(
+            car_list_url(),
+            {**car_fields, "code": car_code_factory().code, "balance": "5000.00"},
+            format="json",
+        )
+
+        # Then the branch edit is refused and no balance is written
+        assert branch_patch.status_code == status.HTTP_403_FORBIDDEN
+        assert car_put.status_code == status.HTTP_200_OK, car_put.data
+        assert car_post.status_code == status.HTTP_201_CREATED, car_post.data
+        assert fresh_balance(self.branch) == ZERO
+        assert fresh_balance(car) == ZERO
+        assert Car.objects.get(pk=car_post.data["id"]).balance == ZERO

@@ -78,11 +78,32 @@ class RetrieveCompanyBranchSerializer(serializers.ModelSerializer):
 
 
 class CompanyBranchSerializer(serializers.ModelSerializer):
+    """Branch update (dashboard only). The balance moves only through
+    update-balance and khazna transactions, so it is read-only here."""
+
     district = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=False)
 
     class Meta:
         model = CompanyBranch
-        fields = "__all__"
+        fields = [
+            "id",
+            "name",
+            "email",
+            "phone_number",
+            "address",
+            "company",
+            "district",
+            "fees",
+            "other_service_fees",
+            "cash_request_fees",
+            "is_available",
+            "balance",
+            "created",
+            "modified",
+            "created_by",
+            "updated_by",
+        ]
+        read_only_fields = ["balance", "created_by", "updated_by"]
 
 
 class CompanyBranchCreationSerializer(serializers.ModelSerializer):

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from django.urls import reverse
 from rest_framework import status
@@ -55,6 +57,54 @@ class TestCarCreate:
         assert created_car.code == payload["code"]
         assert created_car.branch == company_branch
         assert created_car.created_by_id == self.owner.id
+
+    def test_create_with_balance_ignored_success(self):
+        response = self.create(self.build_payload(balance="123456.00"))
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert Car.objects.get(pk=response.data["id"]).balance == Decimal("0.00")
+
+    def test_create_in_other_company_branch_fail(self, other_company_branch):
+        response = self.create(self.build_payload(branch=other_company_branch.id))
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not Car.objects.exists()
+
+    def test_create_as_branch_manager_in_managed_branch_success(
+        self, role_client, company_branch
+    ):
+        response = role_client("company_branch_manager").post(
+            self.url, self.build_payload(), format="json"
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert Car.objects.get(pk=response.data["id"]).branch == company_branch
+
+    def test_create_as_branch_manager_in_unmanaged_branch_fail(
+        self, role_client, second_company_branch
+    ):
+        response = role_client("company_branch_manager").post(
+            self.url,
+            self.build_payload(branch=second_company_branch.id),
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not Car.objects.exists()
+
+    def test_create_as_dashboard_in_any_company_branch_success(
+        self, auth_client, admin_user, other_company_branch
+    ):
+        response = auth_client(admin_user).post(
+            self.url,
+            self.build_payload(branch=other_company_branch.id, balance="50.00"),
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        created_car = Car.objects.get(pk=response.data["id"])
+        assert created_car.branch == other_company_branch
+        assert created_car.balance == Decimal("0.00")
 
     @pytest.mark.parametrize("missing_field", REQUIRED_FIELDS)
     def test_create_missing_required_field_fail(self, missing_field):

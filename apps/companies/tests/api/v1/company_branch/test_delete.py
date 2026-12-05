@@ -29,37 +29,23 @@ class TestCompanyBranchDelete:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not CompanyBranch.objects.filter(pk=target.id).exists()
 
-    def test_delete_owned_branch_as_company_owner_success(
-        self, auth_client, company_owner, company, company_branch_factory
+    @pytest.mark.parametrize(
+        "user",
+        [
+            "company_owner",
+            "company_branch_manager",
+            "station_owner",
+            "branch_manager",
+            "station_worker",
+        ],
+    )
+    def test_delete_as_company_or_station_role_fail(
+        self, role_client, company_branch, user
     ):
-        target = company_branch_factory()
+        response = role_client(user).delete(branch_detail_url(company_branch.id))
 
-        response = auth_client(company_owner, company_id=company.id).delete(
-            branch_detail_url(target.id)
-        )
-
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-        assert not CompanyBranch.objects.filter(pk=target.id).exists()
-
-    def test_delete_other_company_branch_as_owner_fail(
-        self, auth_client, company_owner, company, other_company_branch
-    ):
-        response = auth_client(company_owner, company_id=company.id).delete(
-            branch_detail_url(other_company_branch.id)
-        )
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        assert CompanyBranch.objects.filter(pk=other_company_branch.id).exists()
-
-    def test_delete_unmanaged_branch_as_branch_manager_fail(
-        self, auth_client, company_branch_manager, company, second_company_branch
-    ):
-        response = auth_client(company_branch_manager, company_id=company.id).delete(
-            branch_detail_url(second_company_branch.id)
-        )
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        assert CompanyBranch.objects.filter(pk=second_company_branch.id).exists()
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert CompanyBranch.objects.filter(pk=company_branch.id).exists()
 
     @pytest.mark.parametrize(
         "related_fixture", ["company_car", "company_driver", "company_branch_manager"]

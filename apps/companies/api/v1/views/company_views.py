@@ -166,7 +166,7 @@ class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
     search_fields = ["name", "address", "company__name", "district__name"]
 
     def get_permissions(self):
-        if self.action == "list":
+        if self.action in ("list", "retrieve"):
             return [
                 IsAuthenticated(),
                 EitherPermission([CompanyPermission, DashboardPermission]),
@@ -175,13 +175,13 @@ class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
             return [IsAuthenticated(), CompanyOwnerPermission()]
         if self.action == "update_balance":
             return [IsAuthenticated(), CompanyOwnerPermission()]
-        if self.action == "create":
-            return [
-                IsAuthenticated(),
-                DashboardPermission(),
-                CustomerSupportReadOnlyPermission(),
-            ]
-        return [*super().get_permissions(), CustomerSupportReadOnlyPermission()]
+        # Create, update and delete: the dashboard sets up branches and their
+        # fees; company users only read them.
+        return [
+            IsAuthenticated(),
+            DashboardPermission(),
+            CustomerSupportReadOnlyPermission(),
+        ]
 
     def get_queryset(self):
         if self.request.query_params.get("no_paginate", "").lower() != "true":

@@ -54,14 +54,89 @@ class TestCarUpdate:
         self.car.refresh_from_db()
         assert getattr(self.car, restricted_field) == original_value
 
-    def test_partial_update_dashboard_balance_success(self, auth_client, admin_user):
+    def test_partial_update_dashboard_balance_ignored_success(
+        self, auth_client, admin_user
+    ):
+        """The dashboard edit form sends back the balance it loaded; writing it
+        would undo any operation made while the form was open."""
+        set_balance(self.car, Decimal("40.00"))
+
         response = auth_client(admin_user).patch(
-            self.url, {"balance": "125.50"}, format="json"
+            self.url, {"brand": "Edited", "balance": "125.50"}, format="json"
         )
 
         assert response.status_code == status.HTTP_200_OK
         self.car.refresh_from_db()
-        assert self.car.balance == Decimal("125.50")
+        assert self.car.brand == "Edited"
+        assert self.car.balance == Decimal("40.00")
+
+    def test_partial_update_dashboard_resends_own_code_success(
+        self, auth_client, admin_user, car_code_factory
+    ):
+        """The dashboard edit form sends the car's own code back."""
+        car_code_factory(code=self.car.code)
+
+        response = auth_client(admin_user).patch(
+            self.url, {"code": self.car.code, "brand": "Edited"}, format="json"
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        self.car.refresh_from_db()
+        assert self.car.brand == "Edited"
+
+    def test_full_update_balance_ignored_success(
+        self, car_code_factory, car_payload_factory
+    ):
+        """PUT used to give company users the dashboard serializer, which
+        wrote the balance."""
+        car_code = car_code_factory(code=self.car.code)
+        payload = car_payload_factory(
+            car_code=car_code,
+            code=self.car.code,
+            branch=self.car.branch_id,
+            balance="999999.00",
+            is_blocked_balance_update=True,
+        )
+
+        response = self.client.put(self.url, payload, format="json")
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        self.car.refresh_from_db()
+        assert self.car.balance == Decimal("0.00")
+        assert self.car.is_blocked_balance_update is False
+
+    def test_partial_update_move_to_own_company_branch_success(
+        self, second_company_branch
+    ):
+        response = self.patch({"branch": second_company_branch.id})
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        self.car.refresh_from_db()
+        assert self.car.branch_id == second_company_branch.id
+
+    def test_partial_update_move_to_other_company_branch_fail(
+        self, other_company_branch
+    ):
+        original_branch_id = self.car.branch_id
+
+        response = self.patch({"branch": other_company_branch.id})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        self.car.refresh_from_db()
+        assert self.car.branch_id == original_branch_id
+
+    def test_partial_update_branch_manager_move_to_unmanaged_branch_fail(
+        self, role_client, second_company_branch
+    ):
+        original_branch_id = self.car.branch_id
+
+        response = role_client("company_branch_manager").patch(
+            self.url, {"branch": second_company_branch.id}, format="json"
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        self.car.refresh_from_db()
+        assert self.car.branch_id == original_branch_id
 
     def test_partial_update_outside_company_scope_fail(
         self, car_factory, other_company_branch
