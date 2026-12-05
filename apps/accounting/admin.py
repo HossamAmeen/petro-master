@@ -64,6 +64,40 @@ def _configure_dependent_branch_field(
         ).order_by("name")
 
 
+class DirectionSelect(forms.NullBooleanSelect):
+    """Incoming / outgoing, with an empty first option so nothing is preselected."""
+
+    def __init__(self, attrs=None):
+        super().__init__(attrs)
+        self.choices = (
+            ("unknown", "---------"),
+            ("true", "وارد: يخصم المبلغ من الرصيد"),
+            ("false", "صادر: يضيف المبلغ إلى الرصيد"),
+        )
+
+
+class RequiredDirectionField(forms.NullBooleanField):
+    """Incoming or outgoing, which the admin must choose. The model column
+    allows NULL (the rows the system writes have none), and NULL moves a
+    balance like outgoing, so an unanswered form would add money."""
+
+    widget = DirectionSelect
+
+    def validate(self, value):
+        if value is None:
+            raise ValidationError(self.error_messages["required"], code="required")
+
+
+def _require_direction(form):
+    # Absent when the transaction is view-only (approved or declined).
+    field = form.fields.get("is_incoming")
+    if field is None:
+        return
+    form.fields["is_incoming"] = RequiredDirectionField(
+        label=field.label, help_text=field.help_text
+    )
+
+
 class CompanyKhaznaTransactionForm(SingleSubmitFormMixin, forms.ModelForm):
     class Meta:
         model = CompanyKhaznaTransaction
@@ -79,6 +113,7 @@ class CompanyKhaznaTransactionForm(SingleSubmitFormMixin, forms.ModelForm):
             branch_model=CompanyBranch,
             parent_fk_name="company",
         )
+        _require_direction(self)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -274,6 +309,7 @@ class StationKhaznaTransactionForm(SingleSubmitFormMixin, forms.ModelForm):
             branch_model=StationBranch,
             parent_fk_name="station",
         )
+        _require_direction(self)
 
     def clean(self):
         cleaned_data = super().clean()

@@ -139,6 +139,7 @@ Jazzmin list filters live in the search form. Selecting a filter does **not** re
 - The add/change form keeps the branch field empty until a parent is selected, then loads that parent’s branches.
 - Approved/declined transactions are view-only (`has_change_permission` is False). Django then excludes every field from the ModelForm, so form `__init__` must not assume `company_branch` / `station_branch` exist.
 - Branch fields are optional (`required=False`, model `null=True, blank=True`). Saving without a branch applies the transaction to the company/station.
+- `is_incoming` is required in both admin forms (`RequiredDirectionField`, a select with nothing preselected: وارد takes the amount off the balance, صادر adds it). The model column stays nullable: rows written by `generate_company_transaction` / `generate_station_transaction` leave it NULL, which moves a balance like outgoing.
 - Endpoints:
   - `admin:accounting_companykhaznatransaction_branches_by_company`
   - `admin:accounting_stationkhaznatransaction_branches_by_station`

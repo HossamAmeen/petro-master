@@ -251,6 +251,56 @@ class TestCompanyKhaznaTransactionAdminSave:
         assert not CompanyKhaznaTransaction.objects.exists()
         assert stored_balance(self.branch) == Decimal("0.00")
 
+    def test_add_form_preselects_no_direction_success(self):
+        response = self.client.get(self.url)
+
+        html = response.content.decode()
+        assert '<option value="unknown" selected>---------</option>' in html
+        assert '<option value="true">' in html
+        assert '<option value="false">' in html
+
+    @pytest.mark.parametrize("direction", ["", "unknown", None])
+    def test_a_save_without_a_direction_is_refused_fail(self, direction):
+        data = self.payload(uuid.uuid4().hex, is_incoming=direction)
+        if direction is None:
+            data.pop("is_incoming")
+
+        response = self.client.post(self.url, data)
+
+        assert response.status_code == 200
+        assert "is_incoming" in response.context["adminform"].form.errors
+        assert not CompanyKhaznaTransaction.objects.exists()
+        assert stored_balance(self.branch) == Decimal("0.00")
+
+    @pytest.mark.parametrize("stored, shown", [(True, "true"), (False, "false")])
+    def test_editing_shows_the_stored_direction_success(
+        self, company_transaction_factory, stored, shown
+    ):
+        transaction = company_transaction_factory(
+            status=CompanyKhaznaTransaction.TransactionStatus.PENDING,
+            is_incoming=stored,
+        )
+        url = reverse(
+            "admin:accounting_companykhaznatransaction_change", args=[transaction.pk]
+        )
+
+        response = self.client.get(url)
+
+        assert f'<option value="{shown}" selected>' in response.content.decode()
+
+    def test_an_approved_transaction_shows_its_direction_read_only_success(
+        self, company_transaction_factory
+    ):
+        transaction = company_transaction_factory(is_incoming=True)
+        url = reverse(
+            "admin:accounting_companykhaznatransaction_change", args=[transaction.pk]
+        )
+
+        response = self.client.get(url)
+
+        assert response.status_code == 200
+        assert 'name="is_incoming"' not in response.content.decode()
+
     def test_editing_a_pending_transaction_is_not_guarded_success(
         self, company_transaction_factory
     ):
@@ -337,3 +387,18 @@ class TestStationKhaznaTransactionAdminSave:
         assert second.status_code == 302
         assert StationKhaznaTransaction.objects.count() == 2
         assert stored_balance(self.branch) == Decimal("600.00")
+
+    def test_a_save_without_a_direction_is_refused_fail(self):
+        response = self.save(uuid.uuid4().hex, is_incoming="unknown")
+
+        assert response.status_code == 200
+        assert "is_incoming" in response.context["adminform"].form.errors
+        assert not StationKhaznaTransaction.objects.exists()
+        assert stored_balance(self.branch) == Decimal("0.00")
+
+    def test_an_incoming_save_takes_money_off_the_branch_success(self):
+        response = self.save(uuid.uuid4().hex, is_incoming="true")
+
+        assert response.status_code == 302
+        assert StationKhaznaTransaction.objects.get().is_incoming is True
+        assert stored_balance(self.branch) == Decimal("-300.00")
