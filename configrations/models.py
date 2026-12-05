@@ -37,8 +37,9 @@ class Slider(models.Model):
 class CompanySnapshot(TimeStampedModel):
     """A company's balances and reconciliation at one moment.
 
-    Written by the ``generate_company_snapshots`` command. Kept out of the
-    Django admin on purpose: the dashboard lists it read-only through the API.
+    Written by the ``generate_company_snapshots`` command, or for one company
+    from the Django admin's add form (``CompanySnapshotAdmin``). Never changed
+    after it is written; read-only in the dashboard API.
     ``difference`` is net non-internal transactions minus the completed
     operations' company cost minus every balance the company still holds.
     """

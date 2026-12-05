@@ -127,7 +127,7 @@ Layouts live in `docker/dev/` and `docker/prod/`. Each folder has a `Dockerfile`
 
 ## Django admin
 
-Jazzmin admin. Beyond CRUD it has car QR-code printing, per-company "transactions vs operations", cloning a car operation (`apps/companies/operation_clone.py`, moves money and notifies), monthly inventory and operations reports, and AI response review. Money-creating transaction forms use `SingleSubmitAdminMixin` / `SingleSubmitFormMixin` (`apps/shared/mixins/single_submit.py`) so a form cannot be saved twice; use them for any new admin form that moves a balance.
+Jazzmin admin. Beyond CRUD it has car QR-code printing, per-company "transactions vs operations", cloning a car operation (`apps/companies/operation_clone.py`, moves money and notifies), monthly inventory and operations reports, and AI response review. Money-creating transaction forms use `SingleSubmitAdminMixin` / `SingleSubmitFormMixin` (`apps/shared/mixins/single_submit.py`) so a form cannot be saved twice; use them for any new admin form that moves a balance. For a min/max filter on a decimal column, subclass `AmountRangeFilter` (`apps/companies/admin.py`) and set `title`, `parameter_name`, `field_name` and `range_parameters`; every such filter renders `admin/amount_range_filter.html`.
 
 ## Admin: parent → branch dependent dropdowns
 
@@ -227,8 +227,8 @@ Endpoints: `configrations` (public site settings), `silders/` (public), `statist
 
 ### Company snapshots
 
-- `CompanySnapshot` (`configrations/models.py`) stores one company's branch/car counts, company/branches/cars balances, net non-internal transactions, completed operations' `company_cost`, and `difference` = net transactions − company cost − total held balance. The figures come from `collect_transactions_vs_operations` in `apps/companies/balance_check.py` via `take_company_snapshot` (`configrations/company_snapshots.py`).
-- It is deliberately **not registered in the Django admin**. The dashboard lists it read-only at `GET /api/v1/configrations/company-snapshots/` (`DashboardPermission`; filters `company`, `date_from`, `date_to`; `search` on company name; newest first).
+- `CompanySnapshot` (`configrations/models.py`) stores one company's branch/car counts, company/branches/cars balances, net non-internal transactions, completed operations' `company_cost`, and `difference` = net transactions − company cost − total held balance. The figures come from `collect_transactions_vs_operations` in `apps/companies/balance_check.py` via `company_snapshot_figures` (`configrations/company_snapshots.py`); `take_company_snapshot` stores them for one company.
+- The Django admin (`CompanySnapshotAdmin` in `configrations/admin.py`) has no change or delete. Its "Add" form asks only for the company (autocomplete); `save_model` fills every figure from `company_snapshot_figures`, so it stores the same row the command would. The list has search by company name, a `created` date drill-down, and a `difference` min/max filter, both bounds inclusive. The dashboard lists it read-only at `GET /api/v1/configrations/company-snapshots/` (`DashboardPermission`; filters `company`, `date_from`, `date_to`; `search` on company name; newest first).
 - `python manage.py generate_company_snapshots` writes one snapshot per company, `--batch-size` companies at a time (default 3) with `--pause` seconds between batches (default 2). Each run adds new rows; history is kept. Tests patch the command's `time.sleep` instead of waiting.
 
 ## Accounting App Overview

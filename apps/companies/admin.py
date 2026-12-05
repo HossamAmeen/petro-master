@@ -386,14 +386,33 @@ class RangeListFilter(admin.SimpleListFilter):
         return (("custom", _("Custom range")),)
 
 
-class BalanceRangeFilter(RangeListFilter):
-    """Inclusive min/max bounds on the car's own `balance` column."""
+class AmountRangeFilter(RangeListFilter):
+    """
+    Inclusive min/max bounds on one decimal column, entered as two inputs.
 
-    title = _("Balance")
-    parameter_name = "balance_range"
-    template = "admin/car_balance_filter.html"
+    A subclass sets `title`, `parameter_name`, `field_name` and
+    `range_parameters` (min first, then max); `icon` is optional.
+    """
 
-    range_parameters = ("balance_min", "balance_max")
+    template = "admin/amount_range_filter.html"
+    field_name = None
+    icon = "fas fa-wallet"
+
+    @property
+    def min_parameter(self):
+        return self.range_parameters[0]
+
+    @property
+    def max_parameter(self):
+        return self.range_parameters[1]
+
+    @property
+    def min_value(self):
+        return self.used_parameters.get(self.min_parameter, "")
+
+    @property
+    def max_value(self):
+        return self.used_parameters.get(self.max_parameter, "")
 
     def parsed_amount(self, param):
         value = self.used_parameters.get(param)
@@ -407,16 +426,25 @@ class BalanceRangeFilter(RangeListFilter):
         return amount if amount.is_finite() else None
 
     def queryset(self, request, queryset):
-        minimum = self.parsed_amount("balance_min")
-        maximum = self.parsed_amount("balance_max")
+        minimum = self.parsed_amount(self.min_parameter)
+        maximum = self.parsed_amount(self.max_parameter)
 
         if minimum is not None:
-            queryset = queryset.filter(balance__gte=minimum)
+            queryset = queryset.filter(**{f"{self.field_name}__gte": minimum})
 
         if maximum is not None:
-            queryset = queryset.filter(balance__lte=maximum)
+            queryset = queryset.filter(**{f"{self.field_name}__lte": maximum})
 
         return queryset
+
+
+class BalanceRangeFilter(AmountRangeFilter):
+    """Inclusive min/max bounds on the car's own `balance` column."""
+
+    title = _("Balance")
+    parameter_name = "balance_range"
+    field_name = "balance"
+    range_parameters = ("balance_min", "balance_max")
 
 
 @admin.register(Car)
