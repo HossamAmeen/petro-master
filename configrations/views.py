@@ -16,18 +16,20 @@ from apps.companies.models.company_models import Car, Company, CompanyBranch, Dr
 from apps.companies.models.operation_model import CarOperation
 from apps.geo.models import City, Country, District
 from apps.shared.helpers import today
-from apps.shared.permissions import AdminPermission
+from apps.shared.permissions import AdminPermission, DashboardPermission
 from apps.stations.models.service_models import Service
 from apps.stations.models.stations_models import Station, StationBranch
 from apps.users.models import User
+from configrations.filters import CompanySnapshotFilter
 from configrations.serializers import (
+    CompanySnapshotSerializer,
     ConfigrationsSerializer,
     ContactUsSerializer,
     SliderSerializer,
 )
 from configrations.throttles import ContactUsRateThrottle
 
-from .models import ConfigrationsModel, Slider
+from .models import CompanySnapshot, ConfigrationsModel, Slider
 
 
 class ConfigrationsView(APIView):
@@ -174,3 +176,15 @@ class ContactUsView(APIView):
         serializer = ContactUsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(status=status.HTTP_200_OK)
+
+
+class CompanySnapshotViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Read-only list of the snapshots stored by ``generate_company_snapshots``."""
+
+    queryset = CompanySnapshot.objects.select_related("company").order_by(
+        "-created", "-id"
+    )
+    serializer_class = CompanySnapshotSerializer
+    permission_classes = [IsAuthenticated, DashboardPermission]
+    filterset_class = CompanySnapshotFilter
+    search_fields = ["company__name"]

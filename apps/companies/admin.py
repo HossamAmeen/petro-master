@@ -15,8 +15,11 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
+from apps.accounting.models import CompanyKhaznaTransaction
+from apps.companies.balance_check import collect_transactions_vs_operations
 from apps.companies.models.ai_api_response_model import AIApiResponse
 from apps.companies.models.operation_model import CarOperation, MonthlyInventory
 from apps.companies.operation_clone import CloneError, clone_car_operation
@@ -47,6 +50,7 @@ class BranchInline(admin.TabularInline):
 @admin.register(Company)
 class CompanyAdmin(admin.ModelAdmin):
     change_list_template = "admin/companies/company/change_list.html"
+    change_form_template = "admin/companies/company/change_form.html"
     list_display = (
         "name",
         "address",
@@ -194,6 +198,60 @@ class CompanyAdmin(admin.ModelAdmin):
         obj.updated_by = request.user
         obj.save()
 
+    def get_urls(self):
+        custom_urls = [
+            path(
+                "<path:object_id>/transactions-vs-operations/",
+                self.admin_site.admin_view(self.transactions_vs_operations_view),
+                name="companies_company_transactions_vs_operations",
+            ),
+        ]
+        return custom_urls + super().get_urls()
+
+    def transactions_vs_operations_view(self, request, object_id):
+        """Non-internal transactions of one company against its operation costs."""
+        company = self.get_object(request, unquote(object_id))
+        if company is None:
+            raise Http404(
+                _("Company with ID %(key)r does not exist.") % {"key": object_id}
+            )
+        if not self.has_view_permission(request, company):
+            raise PermissionDenied
+
+        transactions_query = urlencode(
+            {
+                "company__id__exact": company.pk,
+                "is_internal__exact": 0,
+                "status__exact": CompanyKhaznaTransaction.TransactionStatus.APPROVED,
+            }
+        )
+        operations_query = urlencode(
+            {
+                "car__branch__company__id__exact": company.pk,
+                "status__exact": CarOperation.OperationStatus.COMPLETED,
+            }
+        )
+        context = {
+            **self.admin_site.each_context(request),
+            "title": _("Transactions vs operations: %(name)s") % {"name": company},
+            "opts": self.opts,
+            "original": company,
+            "summary": collect_transactions_vs_operations(company),
+            "transactions_url": (
+                reverse("admin:accounting_companykhaznatransaction_changelist")
+                + f"?{transactions_query}"
+            ),
+            "operations_url": (
+                reverse("admin:companies_caroperation_changelist")
+                + f"?{operations_query}"
+            ),
+        }
+        return TemplateResponse(
+            request,
+            "admin/companies/company/transactions_vs_operations.html",
+            context,
+        )
+
     drivers_link.short_description = "Drivers"
     cars_link.short_description = "Cars"
     branches_link.short_description = "Branches"
@@ -328,14 +386,33 @@ class RangeListFilter(admin.SimpleListFilter):
         return (("custom", _("Custom range")),)
 
 
-class BalanceRangeFilter(RangeListFilter):
-    """Inclusive min/max bounds on the car's own `balance` column."""
+class AmountRangeFilter(RangeListFilter):
+    """
+    Inclusive min/max bounds on one decimal column, entered as two inputs.
 
-    title = _("Balance")
-    parameter_name = "balance_range"
-    template = "admin/car_balance_filter.html"
+    A subclass sets `title`, `parameter_name`, `field_name` and
+    `range_parameters` (min first, then max); `icon` is optional.
+    """
 
-    range_parameters = ("balance_min", "balance_max")
+    template = "admin/amount_range_filter.html"
+    field_name = None
+    icon = "fas fa-wallet"
+
+    @property
+    def min_parameter(self):
+        return self.range_parameters[0]
+
+    @property
+    def max_parameter(self):
+        return self.range_parameters[1]
+
+    @property
+    def min_value(self):
+        return self.used_parameters.get(self.min_parameter, "")
+
+    @property
+    def max_value(self):
+        return self.used_parameters.get(self.max_parameter, "")
 
     def parsed_amount(self, param):
         value = self.used_parameters.get(param)
@@ -349,16 +426,25 @@ class BalanceRangeFilter(RangeListFilter):
         return amount if amount.is_finite() else None
 
     def queryset(self, request, queryset):
-        minimum = self.parsed_amount("balance_min")
-        maximum = self.parsed_amount("balance_max")
+        minimum = self.parsed_amount(self.min_parameter)
+        maximum = self.parsed_amount(self.max_parameter)
 
         if minimum is not None:
-            queryset = queryset.filter(balance__gte=minimum)
+            queryset = queryset.filter(**{f"{self.field_name}__gte": minimum})
 
         if maximum is not None:
-            queryset = queryset.filter(balance__lte=maximum)
+            queryset = queryset.filter(**{f"{self.field_name}__lte": maximum})
 
         return queryset
+
+
+class BalanceRangeFilter(AmountRangeFilter):
+    """Inclusive min/max bounds on the car's own `balance` column."""
+
+    title = _("Balance")
+    parameter_name = "balance_range"
+    field_name = "balance"
+    range_parameters = ("balance_min", "balance_max")
 
 
 @admin.register(Car)

@@ -1,0 +1,259 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        #transactions-vs-operations .info-box {
+            border-radius: .5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+            min-height: 5.5rem;
+        }
+
+        #transactions-vs-operations .info-box-icon {
+            border-radius: .5rem 0 0 .5rem;
+            font-size: 1.6rem;
+        }
+
+        #transactions-vs-operations .info-box-text {
+            font-size: .75rem;
+            font-weight: 600;
+            letter-spacing: .04em;
+            text-transform: uppercase;
+            color: #6c757d;
+        }
+
+        #transactions-vs-operations .info-box-number {
+            font-size: 1.35rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #transactions-vs-operations .info-box-unit,
+        #transactions-vs-operations .info-box-note {
+            font-size: .75rem;
+            font-weight: 500;
+            color: #6c757d;
+        }
+
+        #transactions-vs-operations td.amount,
+        #transactions-vs-operations th.amount,
+        #transactions-vs-operations td.count,
+        #transactions-vs-operations th.count {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        #transactions-vs-operations tr.total td {
+            font-weight: 700;
+        }
+
+        #transactions-vs-operations tr.separator td {
+            border-top: 2px solid #dee2e6;
+        }
+
+        .reconciliation-box {
+            border: 2px solid;
+            border-radius: .5rem;
+            padding: 1rem 1.5rem;
+        }
+
+        .reconciliation-box.balanced {
+            border-color: #28a745;
+            background: #f0fff4;
+        }
+
+        .reconciliation-box.unbalanced {
+            border-color: #dc3545;
+            background: #fff5f5;
+        }
+    </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">{% trans 'Home' %}</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a></li>
+    <li class="breadcrumb-item"><a href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}">{{ original }}</a></li>
+    <li class="breadcrumb-item active">{% trans 'Transactions vs Operations' %}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+<div id="transactions-vs-operations">
+
+    {# ── Row 1: Net transactions / Company cost / Reconciliation ── #}
+    <div class="row mb-2">
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-success"><i class="fas fa-money-bill-wave"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Net transactions (not internal)" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.transactions.net|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">
+                        {% trans "Deposits" %} {{ summary.transactions.deposits|floatformat:"2g" }}
+                        &minus; {% trans "Withdrawals" %} {{ summary.transactions.withdrawals|floatformat:"2g" }}
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-primary"><i class="fas fa-gas-pump"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Operations: total company cost" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.operations.total_company_cost|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">
+                        {% blocktrans count counter=summary.operations.count %}{{ counter }} completed operation{% plural %}{{ counter }} completed operations{% endblocktrans %}
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box {% if summary.reconciliation_difference < 0 %}bg-danger{% else %}bg-info{% endif %}">
+                <span class="info-box-icon {% if summary.reconciliation_difference < 0 %}bg-danger{% else %}bg-info{% endif %}"><i class="fas fa-balance-scale"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text" style="color:white;">{% trans "Reconciliation difference" %}</span>
+                    <span class="info-box-number" style="color:white;">
+                        {{ summary.reconciliation_difference|floatformat:"2g" }} <span class="info-box-unit" style="color:rgba(255,255,255,.8);">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note" style="color:rgba(255,255,255,.8);">{% trans "Net transactions − company cost − held balance" %}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ── Row 2: Company / Branches / Cars balances ── #}
+    <div class="row mb-3">
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-warning"><i class="fas fa-building"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Company balance" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.balances.company_balance|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-warning"><i class="fas fa-code-branch"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Branches total balance" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.balances.branches_balance|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="info-box">
+                <span class="info-box-icon bg-warning"><i class="fas fa-car"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">{% trans "Cars total balance" %}</span>
+                    <span class="info-box-number">
+                        {{ summary.balances.cars_balance|floatformat:"2g" }} <span class="info-box-unit">{% trans "EGP" %}</span>
+                    </span>
+                    <span class="info-box-note">
+                        {% trans "Total held" %}: {{ summary.balances.total_held_balance|floatformat:"2g" }} {% trans "EGP" %}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ── Full breakdown table ── #}
+    <div class="card mb-3">
+        <div class="card-header">
+            <h3 class="card-title">{% trans "Full breakdown" %}</h3>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>{% trans "Item" %}</th>
+                        <th class="count">{% trans "Count" %}</th>
+                        <th class="amount">{% trans "Amount (EGP)" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {# Transactions #}
+                    <tr>
+                        <td>{% trans "Deposits (approved, not internal)" %}</td>
+                        <td class="count">{{ summary.transactions.deposits_count }}</td>
+                        <td class="amount">{{ summary.transactions.deposits|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Withdrawals (approved, not internal)" %}</td>
+                        <td class="count">{{ summary.transactions.withdrawals_count }}</td>
+                        <td class="amount">&minus; {{ summary.transactions.withdrawals|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr class="total">
+                        <td>{% trans "Net transactions" %}</td>
+                        <td class="count"></td>
+                        <td class="amount">{{ summary.transactions.net|floatformat:"2g" }}</td>
+                    </tr>
+
+                    {# Operations #}
+                    <tr class="separator">
+                        <td>{% trans "Completed operations: total company cost" %}</td>
+                        <td class="count">{{ summary.operations.count }}</td>
+                        <td class="amount">&minus; {{ summary.operations.total_company_cost|floatformat:"2g" }}</td>
+                    </tr>
+
+                    {# Held balances #}
+                    <tr class="separator">
+                        <td>{% trans "Company balance" %}</td>
+                        <td class="count"></td>
+                        <td class="amount">&minus; {{ summary.balances.company_balance|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Branches total balance" %}</td>
+                        <td class="count"></td>
+                        <td class="amount">&minus; {{ summary.balances.branches_balance|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Cars total balance" %}</td>
+                        <td class="count"></td>
+                        <td class="amount">&minus; {{ summary.balances.cars_balance|floatformat:"2g" }}</td>
+                    </tr>
+
+                    {# Final reconciliation #}
+                    <tr class="total separator">
+                        <td>{% trans "Reconciliation difference" %}</td>
+                        <td class="count"></td>
+                        <td class="amount{% if summary.reconciliation_difference < 0 %} text-danger{% elif summary.reconciliation_difference > 0 %} text-warning{% else %} text-success{% endif %}">
+                            {{ summary.reconciliation_difference|floatformat:"2g" }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer text-muted small">
+            {% trans "Formula: Net transactions − total company cost − (company balance + branches balance + cars balance)" %}
+        </div>
+    </div>
+
+    <div>
+        <a class="btn btn-outline-success btn-sm" href="{{ transactions_url }}">
+            <i class="fas fa-list"></i> {% trans "View transactions" %}
+        </a>
+        <a class="btn btn-outline-primary btn-sm" href="{{ operations_url }}">
+            <i class="fas fa-list"></i> {% trans "View operations" %}
+        </a>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}">
+            {% trans "Back to company" %}
+        </a>
+    </div>
+
+</div>
+</div>
+{% endblock %}

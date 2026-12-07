@@ -474,3 +474,15 @@ def driver_payload_factory(company_branch):
         return payload
 
     return build_driver_payload
+
+
+@pytest.fixture
+def admin_session(settings):
+    """The project keeps sessions in redis, which the test run has no access to.
+
+    Request it before `admin_client`, which logs in while it is set up.
+    """
+    settings.SESSION_ENGINE = "django.contrib.sessions.backends.db"
+    settings.CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+    }
