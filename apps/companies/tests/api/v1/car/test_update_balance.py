@@ -46,6 +46,9 @@ class TestCarUpdateBalance:
         self.car.refresh_from_db()
         assert self.company.balance == Decimal("60.00")
         assert self.car.balance == Decimal("40.00")
+        # the car is what the transaction is for
+        txn = CompanyKhaznaTransaction.objects.get()
+        assert txn.balance_after == Decimal("40.00")
 
     def test_add_balance_as_branch_manager_success(
         self, auth_client, company_branch_manager, company_branch
@@ -75,6 +78,8 @@ class TestCarUpdateBalance:
         self.car.refresh_from_db()
         assert self.company.balance == Decimal("120.00")
         assert self.car.balance == Decimal("30.00")
+        txn = CompanyKhaznaTransaction.objects.get()
+        assert txn.balance_after == Decimal("30.00")
 
     def test_add_balance_with_insufficient_parent_balance_fail(self):
         set_balance(self.company, "10.00")

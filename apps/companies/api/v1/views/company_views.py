@@ -48,6 +48,7 @@ from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.constants import COMPANY_ROLES
+from apps.shared.locks import lock_rows
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CompanyOrDashboardPermission,
@@ -311,6 +312,12 @@ class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
 
         with transaction.atomic():
+            # Both balances are read, checked and written back: lock them
+            # (company first, as every money path does) and read them fresh.
+            lock_rows(Company, company.pk)
+            lock_rows(CompanyBranch, company_branch.pk)
+            company.refresh_from_db()
+            company_branch.refresh_from_db()
             if serializer.validated_data["type"] == "add":
                 company.refresh_from_db()
                 if company.balance >= serializer.validated_data["amount"]:
@@ -329,6 +336,7 @@ class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         is_internal=True,
                         for_what=CompanyKhaznaTransaction.ForWhat.CAR,
                         created_by_id=request.user.id,
+                        balance_holder=company_branch,
                     )
                     notification_users = list(
                         company_branch.managers.values_list("user_id", flat=True)
@@ -371,6 +379,7 @@ class CompanyBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         is_internal=True,
                         for_what=CompanyKhaznaTransaction.ForWhat.CAR,
                         created_by_id=request.user.id,
+                        balance_holder=company_branch,
                     )
                     for user_id in notification_users:
                         Notification.objects.create(

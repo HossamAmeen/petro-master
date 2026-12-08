@@ -150,6 +150,8 @@ class TestCloneCarOperation(CloneTestCase):
         assert station_transaction.amount == clone.station_cost
         assert company_transaction.is_internal is False
         assert station_transaction.is_internal is False
+        assert company_transaction.balance_after == company_car.balance
+        assert station_transaction.balance_after == branch.balance
 
     def test_completed_clone_creates_one_transaction_per_side(
         self, company, branch, mock_firebase_notifications

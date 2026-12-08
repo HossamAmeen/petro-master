@@ -136,9 +136,7 @@ class TestStationBranchCRUD:
     def test_list_excludes_unavailable_branch_success(
         self, api_client, branch, station_branch_factory
     ):
-        unavailable = station_branch_factory(
-            name="Closed Branch", is_available=False
-        )
+        unavailable = station_branch_factory(name="Closed Branch", is_available=False)
 
         response = api_client.get(branches_list_url(no_paginate="true"))
 
@@ -150,9 +148,7 @@ class TestStationBranchCRUD:
     def test_retrieve_unavailable_branch_not_found_fail(
         self, auth_client, admin_user, station_branch_factory
     ):
-        unavailable = station_branch_factory(
-            name="Closed Branch", is_available=False
-        )
+        unavailable = station_branch_factory(name="Closed Branch", is_available=False)
 
         response = auth_client(admin_user).get(branches_detail_url(unavailable.id))
 
@@ -161,9 +157,7 @@ class TestStationBranchCRUD:
     def test_update_unavailable_branch_not_found_fail(
         self, auth_client, admin_user, station_branch_factory
     ):
-        unavailable = station_branch_factory(
-            name="Closed Branch", is_available=False
-        )
+        unavailable = station_branch_factory(name="Closed Branch", is_available=False)
 
         response = auth_client(admin_user).patch(
             branches_detail_url(unavailable.id),
@@ -180,9 +174,7 @@ class TestStationBranchCRUD:
     ):
         match = station_branch_factory(name="Zebra Fuel Branch")
 
-        response = api_client.get(
-            branches_list_url(search="Zebra", no_paginate="true")
-        )
+        response = api_client.get(branches_list_url(search="Zebra", no_paginate="true"))
 
         assert response.status_code == status.HTTP_200_OK
         assert returned_ids(response) == {match.id}
@@ -377,6 +369,8 @@ class TestStationBranchCRUD:
         txn = StationKhaznaTransaction.objects.get()
         assert txn.station_branch_id is None
         assert txn.amount == Decimal("20.00")
+        # the branch the money came off
+        assert txn.balance_after == Decimal("30.00")
         assert txn.is_internal is True
         assert notification_user_ids(Notification.NotificationType.MONEY) == {
             station_owner.id,

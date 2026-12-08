@@ -2,6 +2,7 @@ import math
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import F
 from rest_framework import serializers
 
 from apps.accounting.helpers import (
@@ -12,15 +13,18 @@ from apps.accounting.models import KhaznaTransaction
 from apps.companies.api.v1.serializers.car_serializer import CarWithPlateInfoSerializer
 from apps.companies.api.v1.serializers.company_serializer import CompanyNameSerializer
 from apps.companies.api.v1.serializers.driver_serializer import SingleDriverSerializer
+from apps.companies.locks import lock_car_for_spending
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.constants import SERVICE_UNIT_CHOICES
+from apps.shared.locks import locked_status
 from apps.stations.api.v1.serializers import (
     ServiceNameSerializer,
     SingleStationBranchSerializer,
 )
 from apps.stations.models.service_models import Service
+from apps.stations.models.stations_models import StationBranch
 from apps.users.models import CompanyUser, StationOwner, User
 from apps.users.v1.serializers.station_serializer import WorkerWithBranchSerializer
 from apps.users.v1.serializers.user_serializers import SingleUserSerializer
@@ -258,7 +262,16 @@ class CarOperationSerializer(serializers.ModelSerializer):
 
 class CreateCarOperationSerializer(CarOperationSerializer):
 
+    @transaction.atomic
     def create(self, validated_data):
+        # The balance is checked and then charged: hold the rows that pay for
+        # the car so a concurrent operation waits instead of spending the same
+        # money, and work on the car as it is now, not as validation read it.
+        validated_data["car"] = lock_car_for_spending(validated_data["car"].id)
+        if validated_data["car_meter"] < validated_data["car"].last_meter:
+            raise CustomValidationError(
+                "العداد الحالي يجب ان يكون اكبر من العداد السابق"
+            )
         # validated_data["status"] = CarOperation.OperationStatus.COMPLETED
         # validated_data["start_time"] = timezone.localtime()
         # validated_data["end_time"] = timezone.localtime() + timedelta(seconds=5)
@@ -320,6 +333,11 @@ class CreateCarOperationSerializer(CarOperationSerializer):
             "status" in validated_data
             and validated_data["status"] == CarOperation.OperationStatus.COMPLETED
         ):
+            station_branch = worker.station_branch
+            StationBranch.objects.filter(pk=station_branch.pk).update(
+                balance=F("balance") - validated_data["station_cost"]
+            )
+            station_branch.refresh_from_db(fields=["balance"])
             generate_station_transaction(
                 station_id=station_id,
                 station_branch_id=worker.station_branch_id,
@@ -328,12 +346,8 @@ class CreateCarOperationSerializer(CarOperationSerializer):
                 description=f"تم تفويل سيارة رقم {car.plate} بعدد {validated_data['amount']} لتر",  # noqa
                 created_by_id=worker.id,
                 is_internal=False,
+                balance_holder=station_branch,
             )
-            station_branch = worker.station_branch
-            station_branch.balance = (
-                station_branch.balance - validated_data["station_cost"]
-            )
-            station_branch.save()
 
             # send notifications for station users
             message = f"تم تفويل سيارة رقم {car.plate} بعدد {validated_data['amount']} لتر"  # noqa
@@ -374,6 +388,7 @@ class CreateCarOperationSerializer(CarOperationSerializer):
                 description=f"تم تفويل سيارة رقم {car.plate} بعدد {validated_data['amount']} لتر",  # noqa
                 created_by_id=request.user.id,
                 is_internal=True,
+                balance_holder=car.balance_holder,
             )
             message = (
                 f"تم تفويل سيارة رقم {car.plate} بعدد {validated_data['amount']} لتر "  # noqa
@@ -415,12 +430,24 @@ class UpdateCarOperationSerializer(CarOperationSerializer):
             raise CustomValidationError("لا يمكن تحديث العملية بالفعل أنها منتهية")
 
         with transaction.atomic():
+            # Two requests completing the same operation must not both charge
+            # it: the second one waits here and then sees it finished.
+            if locked_status(instance) in [
+                CarOperation.OperationStatus.COMPLETED,
+                CarOperation.OperationStatus.CANCELLED,
+            ]:
+                raise CustomValidationError("لا يمكن تحديث العملية بالفعل أنها منتهية")
             car_operation = super().update(instance, validated_data)
             if car_operation.status == CarOperation.OperationStatus.COMPLETED:
                 worker = car_operation.worker
                 car = car_operation.car
                 station_id = car_operation.station_branch.station_id
                 request = self.context["request"]
+                station_branch = worker.station_branch
+                StationBranch.objects.filter(pk=station_branch.pk).update(
+                    balance=F("balance") - car_operation.station_cost
+                )
+                station_branch.refresh_from_db(fields=["balance"])
                 generate_station_transaction(
                     station_id=station_id,
                     station_branch_id=car_operation.station_branch_id,
@@ -429,13 +456,8 @@ class UpdateCarOperationSerializer(CarOperationSerializer):
                     description=f"تم تفويل سيارة رقم {car.plate} بعدد {car_operation.amount} لتر",  # noqa
                     created_by_id=request.user.id,
                     is_internal=False,
+                    balance_holder=station_branch,
                 )
-
-                station_branch = worker.station_branch
-                station_branch.balance = (
-                    station_branch.balance - car_operation.station_cost
-                )
-                station_branch.save()
 
                 # send notifications for station users
                 message = f"تم تفويل سيارة رقم {car.plate} بعدد {car_operation.amount} لتر"  # noqa
@@ -477,6 +499,7 @@ class UpdateCarOperationSerializer(CarOperationSerializer):
                     description=f"تم تفويل سيارة رقم {car.plate} بعدد {car_operation.amount} لتر",  # noqa
                     created_by_id=request.user.id,
                     is_internal=True,
+                    balance_holder=car.balance_holder,
                 )
                 message = (
                     f"تم تفويل سيارة رقم {car.plate} بعدد {car_operation.amount} لتر "  # noqa

@@ -1,6 +1,10 @@
 from django.utils import timezone
 
-from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransaction
+from apps.accounting.models import (
+    CompanyKhaznaTransaction,
+    StationKhaznaTransaction,
+    current_balance,
+)
 from apps.shared.generate_code import generate_unique_code
 
 
@@ -14,6 +18,7 @@ def generate_company_transaction(
     is_internal=False,
     for_what=None,
     created_by_id=None,
+    balance_holder=None,
 ):
     reference_code = generate_unique_code(
         model=CompanyKhaznaTransaction,
@@ -36,6 +41,7 @@ def generate_company_transaction(
         is_internal=is_internal,
         for_what=for_what,
         created_by_id=created_by_id,
+        balance_after=current_balance(balance_holder) if balance_holder else None,
     )
 
 
@@ -48,6 +54,7 @@ def generate_station_transaction(
     approved_at=None,
     is_internal=False,
     created_by_id=None,
+    balance_holder=None,
 ):
     reference_code = generate_unique_code(
         model=StationKhaznaTransaction,
@@ -66,4 +73,5 @@ def generate_station_transaction(
         approved_at=approved_at,
         is_internal=is_internal,
         created_by_id=created_by_id,
+        balance_after=current_balance(balance_holder) if balance_holder else None,
     )

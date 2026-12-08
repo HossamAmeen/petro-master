@@ -5,6 +5,7 @@ from django.db.models import Sum
 
 from apps.companies.balance_check import collect_transactions_vs_operations
 from apps.companies.models.company_models import Company
+from apps.shared.locks import lock_rows
 from configrations.models import CompanySnapshot
 
 ZERO = Decimal("0.00")
@@ -46,7 +47,7 @@ def company_snapshot_figures(company):
 
 def lock_company(company):
     """Hold the company row until the surrounding transaction ends."""
-    Company.objects.select_for_update().filter(pk=company.pk).exists()
+    lock_rows(Company, company.pk)
 
 
 @transaction.atomic

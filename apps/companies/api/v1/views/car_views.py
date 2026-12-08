@@ -30,6 +30,7 @@ from apps.companies.api.v1.serializers.driver_serializer import (
     DriverSerializer,
     ListDriverSerializer,
 )
+from apps.companies.locks import lock_car_for_spending
 from apps.companies.models.company_models import Car, Driver
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
@@ -177,6 +178,25 @@ class CarViewSet(InjectUserMixin, viewsets.ModelViewSet):
             )
 
         with transaction.atomic():
+            # Both balances are checked and then moved: lock company, branch
+            # and car, and repeat the checks on the rows as they are now.
+            car = lock_car_for_spending(car.id)
+            if car.is_blocked_balance_update:
+                raise CustomValidationError(
+                    message="لا يمكن تحديث رصيد السيارة حاليا لانها في منتصف عملية، يرجى اتمام العملية اولا",
+                    code="not_found",
+                )
+            if car.balance_source != Car.BalanceSource.CAR:
+                raise CustomValidationError(
+                    message="لا يمكن شحن رصيد السيارة لانها تخصم من رصيد الفرع أو الشركة",
+                    code="balance_source_not_car",
+                    errors=[],
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            if self.request.user.role == User.UserRoles.CompanyOwner:
+                parent_object = car.branch.company
+            elif self.request.user.role == User.UserRoles.CompanyBranchManager:
+                parent_object = car.branch
             if serializer.validated_data["type"] == "add":
                 car.refresh_from_db()
                 if parent_object.balance >= serializer.validated_data["amount"]:
@@ -198,6 +218,7 @@ class CarViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         is_internal=True,
                         for_what=CompanyKhaznaTransaction.ForWhat.CAR,
                         created_by_id=request.user.id,
+                        balance_holder=car,
                     )
                     for user_id in notification_users:
                         Notification.objects.create(
@@ -236,6 +257,7 @@ class CarViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         is_internal=True,
                         for_what=CompanyKhaznaTransaction.ForWhat.CAR,
                         created_by_id=request.user.id,
+                        balance_holder=car,
                     )
                     for user_id in notification_users:
                         Notification.objects.create(

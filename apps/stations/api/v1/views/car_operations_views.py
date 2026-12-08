@@ -17,6 +17,7 @@ from apps.accounting.helpers import (
     generate_station_transaction,
 )
 from apps.accounting.models import KhaznaTransaction
+from apps.companies.locks import lock_car_for_spending
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
@@ -40,13 +41,19 @@ class StationGasOperationAPIView(APIView):
     )
     @transaction.atomic
     def patch(self, request, pk, *args, **kwargs):
-        car_opertion = CarOperation.objects.filter(
-            id=pk,
-            status__in=[
-                CarOperation.OperationStatus.PENDING,
-                CarOperation.OperationStatus.IN_PROGRESS,
-            ],
-        ).first()
+        # Locked so two requests finishing the same operation cannot both
+        # charge it: the second waits, then no longer matches the status.
+        car_opertion = (
+            CarOperation.objects.select_for_update()
+            .filter(
+                id=pk,
+                status__in=[
+                    CarOperation.OperationStatus.PENDING,
+                    CarOperation.OperationStatus.IN_PROGRESS,
+                ],
+            )
+            .first()
+        )
         if not car_opertion:
             raise CustomValidationError(
                 message="هذا العمليه غير موجوده او انتهت بالفعل", code="not_found"
@@ -78,7 +85,8 @@ class StationGasOperationAPIView(APIView):
                         message="الوقت الانتهاء يجب ان يكون اقل من 60 ثانية",
                         code="not_found",
                     )
-                car = car_opertion.car
+                # checked and then charged: hold the paying rows
+                car = lock_car_for_spending(car_opertion.car_id)
                 car_tank_capacity = (
                     car.permitted_fuel_amount
                     if car.permitted_fuel_amount
@@ -177,6 +185,9 @@ class StationGasOperationAPIView(APIView):
                         )
 
                 station_id = request.station_id
+                station_branch = worker.station_branch
+                station_branch.balance = F("balance") - station_cost
+                station_branch.save()
                 generate_station_transaction(
                     station_id=station_id,
                     station_branch_id=worker.station_branch_id,
@@ -185,10 +196,8 @@ class StationGasOperationAPIView(APIView):
                     description=f"تم تفويل سيارة رقم {car.plate} بعدد {car_opertion.amount} لتر",
                     created_by_id=request.user.id,
                     is_internal=False,
+                    balance_holder=station_branch,
                 )
-                station_branch = worker.station_branch
-                station_branch.balance = F("balance") - station_cost
-                station_branch.save()
 
                 # send notifications for station users
                 message = f"تم تفويل سيارة رقم {car_opertion.car.plate} بعدد {car_opertion.amount} لتر"
@@ -215,6 +224,7 @@ class StationGasOperationAPIView(APIView):
                     description=f"تم تفويل سيارة رقم {car_opertion.car.plate} بعدد {car_opertion.amount} لتر",
                     created_by_id=request.user.id,
                     is_internal=True,
+                    balance_holder=car.balance_holder,
                 )
                 message = (
                     f"تم تفويل سيارة رقم {car_opertion.car.plate} بعدد {car_opertion.amount} لتر "
@@ -287,15 +297,19 @@ class StationOtherOperationAPIView(APIView):
     )
     @transaction.atomic
     def patch(self, request, pk, *args, **kwargs):
-        car_operation = CarOperation.objects.filter(
-            id=pk,
-            status__in=[
-                CarOperation.OperationStatus.PENDING,
-                CarOperation.OperationStatus.IN_PROGRESS,
-            ],
-            worker_id=request.user.id,
-            service__isnull=True,
-        ).first()
+        car_operation = (
+            CarOperation.objects.select_for_update()
+            .filter(
+                id=pk,
+                status__in=[
+                    CarOperation.OperationStatus.PENDING,
+                    CarOperation.OperationStatus.IN_PROGRESS,
+                ],
+                worker_id=request.user.id,
+                service__isnull=True,
+            )
+            .first()
+        )
         if not car_operation:
             raise CustomValidationError(
                 {
@@ -311,7 +325,8 @@ class StationOtherOperationAPIView(APIView):
         )
         if serializer.is_valid():
             serializer.save(status=CarOperation.OperationStatus.COMPLETED)
-            car = car_operation.car
+            # checked and then charged: hold the paying rows
+            car = lock_car_for_spending(car_operation.car_id)
             company_branch = car.branch
             company_cost = (
                 serializer.validated_data["cost"]
@@ -342,6 +357,7 @@ class StationOtherOperationAPIView(APIView):
                 description="تم اضافة الخدمه بنجاح الي السيارة رقم {car.plate}",
                 created_by_id=request.user.id,
                 is_internal=False,
+                balance_holder=station_branch,
             )
             # send notifications for station users
             message = f"تم اضافة الخدمه {serializer.data['service_name']} بنجاح الي السيارة رقم {car.plate} بقيمة {station_cost:.2f} جنية"  # noqa
@@ -368,6 +384,7 @@ class StationOtherOperationAPIView(APIView):
                 description=f"تم اضافة الخدمه {serializer.data['service_name']} بنجاح الي السيارة رقم {car.plate}",
                 created_by_id=request.user.id,
                 is_internal=False,
+                balance_holder=car.balance_holder,
             )
             message = f"تم اضافة الخدمه {serializer.data['service_name']} بنجاح الي السيارة رقم {car.plate} بقيمة {company_cost:.2f} جنية"  # noqa
             notification_users = list(

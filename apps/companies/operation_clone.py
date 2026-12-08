@@ -159,6 +159,8 @@ def apply_financial_effects(*, clone, car, station_branch, note, user):
     fueling_message = f"تم تفويل سيارة رقم {car.plate} بعدد {clone.amount} لتر"
     description = f"{fueling_message} - {note}"
 
+    station_branch.balance = as_decimal(station_branch.balance) - clone.station_cost
+    station_branch.save(update_fields=["balance"])
     generate_station_transaction(
         station_id=station_branch.station_id,
         station_branch_id=station_branch.id,
@@ -167,9 +169,8 @@ def apply_financial_effects(*, clone, car, station_branch, note, user):
         description=description,
         created_by_id=user.id,
         is_internal=False,
+        balance_holder=station_branch,
     )
-    station_branch.balance = as_decimal(station_branch.balance) - clone.station_cost
-    station_branch.save(update_fields=["balance"])
 
     notify_on_commit(
         station_notification_users(
@@ -187,6 +188,8 @@ def apply_financial_effects(*, clone, car, station_branch, note, user):
         description=description,
         created_by_id=user.id,
         is_internal=False,
+        # clone_car_operation took the company cost off it just before
+        balance_holder=car.balance_holder,
     )
 
     notify_on_commit(

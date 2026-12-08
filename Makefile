@@ -1,4 +1,4 @@
-.PHONY: run migrate makemigrations shell format lint check test test-features coverage coverage-api process_ai restart stop backup backup-log backup-log-tail backup-cron-log
+.PHONY: run migrate makemigrations shell format lint check test test-features test-race coverage coverage-api process_ai restart stop backup backup-log backup-log-tail backup-cron-log
 
 -include .env
 
@@ -46,6 +46,20 @@ test:
 # End-to-end business scenarios only (tests/features, `feature` marker).
 test-features:
 	python3 -m pytest -m feature
+
+# Race-condition tests (tests/race, `race` marker): two requests hitting the
+# same balance at once. They need real row locks, which SQLite lacks, so they
+# run on a throwaway PostgreSQL container that is removed afterwards.
+RACE_DB_PORT ?= 55432
+RACE_DB_CONTAINER ?= petromaster-race-pg
+
+test-race:
+	docker run -d --rm --name $(RACE_DB_CONTAINER) -e POSTGRES_PASSWORD=postgres \
+		-p 127.0.0.1:$(RACE_DB_PORT):5432 postgres:16-alpine >/dev/null
+	@until docker exec $(RACE_DB_CONTAINER) pg_isready -h 127.0.0.1 -U postgres -q; do sleep 1; done
+	RACE_DB_PORT=$(RACE_DB_PORT) DJANGO_SETTINGS_MODULE=config.settings_test_pg \
+		python3 -m pytest -m race tests/race; \
+	status=$$?; docker stop $(RACE_DB_CONTAINER) >/dev/null; exit $$status
 
 # Run the whole suite and report code coverage (config in pyproject.toml).
 # Writes a term summary plus an htmlcov/ report; fails under 80%.

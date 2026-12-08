@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from apps.shared.locks import lock_rows
 from apps.stations.balance_check import collect_station_reconciliation
 from apps.stations.models.stations_models import Station
 from configrations.company_snapshots import previous_differences
@@ -34,7 +35,7 @@ def station_snapshot_figures(station):
 
 def lock_station(station):
     """Hold the station row until the surrounding transaction ends."""
-    Station.objects.select_for_update().filter(pk=station.pk).exists()
+    lock_rows(Station, station.pk)
 
 
 @transaction.atomic
