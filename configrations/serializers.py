@@ -1,6 +1,11 @@
 from rest_framework import serializers
 
-from configrations.models import CompanySnapshot, ConfigrationsModel, Slider
+from configrations.models import (
+    CompanySnapshot,
+    ConfigrationsModel,
+    Slider,
+    StationSnapshot,
+)
 
 
 class SliderSerializer(serializers.ModelSerializer):
@@ -42,6 +47,27 @@ class CompanySnapshotSerializer(serializers.ModelSerializer):
             "total_balance",
             "net_transactions",
             "total_company_cost",
+            "cash_requests_cost",
+            "difference",
+            "created",
+        )
+
+
+class StationSnapshotSerializer(serializers.ModelSerializer):
+    station = CompanySnapshotCompanySerializer()
+
+    class Meta:
+        model = StationSnapshot
+        fields = (
+            "id",
+            "station",
+            "branches_count",
+            "station_balance",
+            "branches_balance",
+            "total_balance",
+            "net_transactions",
+            "total_station_cost",
+            "cash_requests_cost",
             "difference",
             "created",
         )

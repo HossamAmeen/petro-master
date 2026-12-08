@@ -144,6 +144,8 @@ class TestAddCompanySnapshotFromAdmin:
         set_balance(self.branch, "200.00")
         car_factory(balance=Decimal("50.00"))
 
+        expected = company_snapshot_figures(self.company)
+
         response = self.client.post(snapshot_add_url(), {"company": self.company.pk})
 
         assert response.status_code == 302
@@ -153,11 +155,19 @@ class TestAddCompanySnapshotFromAdmin:
         assert snapshot.branches_balance == Decimal("200.00")
         assert snapshot.cars_balance == Decimal("50.00")
         assert snapshot.total_balance == Decimal("350.00")
-        stored = {
-            field: getattr(snapshot, field)
-            for field in company_snapshot_figures(self.company)
-        }
-        assert stored == company_snapshot_figures(self.company)
+        stored = {field: getattr(snapshot, field) for field in expected}
+        assert stored == expected
+
+    def test_add_subtracts_the_previous_snapshots_success(self):
+        set_balance(self.company, "100.00")
+        self.client.post(snapshot_add_url(), {"company": self.company.pk})
+
+        response = self.client.post(snapshot_add_url(), {"company": self.company.pk})
+
+        assert response.status_code == 302
+        first, second = CompanySnapshot.objects.order_by("id")
+        assert first.difference == Decimal("-100.00")
+        assert second.difference == Decimal("0.00")
 
     def test_add_without_company_fail(self):
         response = self.client.post(snapshot_add_url(), {})

@@ -123,7 +123,7 @@ Layouts live in `docker/dev/` and `docker/prod/`. Each folder has a `Dockerfile`
 
 - Server installs run under systemd: `make restart` / `make stop` manage `SERVICE_NAME` and, if installed, `<SERVICE_NAME>-celery` (unit template in `deploy/celery-worker.service`). Never run these unless asked.
 - `make backup` runs `scripts/backup_db.sh` (`pg_dump` into `backups/`); `make backup-log`, `backup-log-tail`, `backup-cron-log` read its logs.
-- Management commands: `process_ai_operations` (`make process_ai N`; reads pump images with OpenAI) and `process_ai_operations_v2`, `generate_company_snapshots`, `repair_khazna_transaction_links`, and data helpers `add_real_codes`, `codes`, `generate_fake_data`, `generate_dashbaord_data`, `generate_google_data`.
+- Management commands: `process_ai_operations` (`make process_ai N`; reads pump images with OpenAI) and `process_ai_operations_v2`, `generate_company_snapshots`, `generate_station_snapshots`, `repair_khazna_transaction_links`, and data helpers `add_real_codes`, `codes`, `generate_fake_data`, `generate_dashbaord_data`, `generate_google_data`.
 
 ## Django admin
 
@@ -223,13 +223,19 @@ The `companies` app (`apps/companies`) manages company accounts, branches, cars,
 
 ## `configrations` app
 
-Endpoints: `configrations` (public site settings), `silders/` (public), `statistics/` (admin-only), `contact-us/` (public; validates and returns 200 without storing or sending anything), `company-snapshots/`.
+Endpoints: `configrations` (public site settings), `silders/` (public), `statistics/` (admin-only), `contact-us/` (public; validates and returns 200 without storing or sending anything), `company-snapshots/`, `station-snapshots/`.
 
 ### Company snapshots
 
-- `CompanySnapshot` (`configrations/models.py`) stores one company's branch/car counts, company/branches/cars balances, net non-internal transactions, completed operations' `company_cost`, and `difference` = net transactions − company cost − total held balance. The figures come from `collect_transactions_vs_operations` in `apps/companies/balance_check.py` via `company_snapshot_figures` (`configrations/company_snapshots.py`); `take_company_snapshot` stores them for one company.
+- `CompanySnapshot` (`configrations/models.py`) stores one company's branch/car counts, company/branches/cars balances, net transactions (approved, non-internal rows with a direction; the NULL-direction rows written for cash requests and cloned operations are skipped), completed operations' `company_cost`, not-rejected cash requests' `company_cost` (`cash_requests_cost`, taken off a balance when the request is raised), and `difference` = (net transactions − operations cost − cash requests cost − total held balance) − the sum of the company's previous snapshots' `difference`. So each snapshot holds only what moved since the earlier ones (a live 500 after a 500 snapshot stores 0), and a company's snapshots add up to its live difference. Migration `0010` rewrote the older rows that way; `0011` added `cash_requests_cost` (0 on older rows). The company admin's transactions-vs-operations report uses the same `collect_transactions_vs_operations`, so it shows the cash requests row too. The figures are computed while the company row is locked (`select_for_update`), so two snapshots taken at once can't both count the same movement. The figures come from `collect_transactions_vs_operations` in `apps/companies/balance_check.py` via `company_snapshot_figures` (`configrations/company_snapshots.py`); `take_company_snapshot` stores them for one company.
 - The Django admin (`CompanySnapshotAdmin` in `configrations/admin.py`) has no change or delete. Its "Add" form asks only for the company (autocomplete); `save_model` fills every figure from `company_snapshot_figures`, so it stores the same row the command would. The list has search by company name, a `created` date drill-down, and a `difference` min/max filter, both bounds inclusive. The dashboard lists it read-only at `GET /api/v1/configrations/company-snapshots/` (`DashboardPermission`; filters `company`, `date_from`, `date_to`; `search` on company name; newest first).
 - `python manage.py generate_company_snapshots` writes one snapshot per company, `--batch-size` companies at a time (default 3) with `--pause` seconds between batches (default 2). Each run adds new rows; history is kept. Tests patch the command's `time.sleep` instead of waiting.
+
+### Station snapshots
+
+- `StationSnapshot` mirrors `CompanySnapshot` for a station: branch count, station/branches balances, net transactions, completed operations' `station_cost`, approved cash requests' `station_cost` (`cash_requests_cost`), and `difference` = (net transactions − operations cost − cash requests cost − total held balance) − the sum of the station's previous snapshots' `difference`. Figures come from `collect_station_reconciliation` (`apps/stations/balance_check.py`) via `station_snapshot_figures` / `take_station_snapshot` (`configrations/station_snapshots.py`).
+- Net transactions count only approved, non-internal station khazna rows that have a direction (`is_incoming` set; outgoing adds to the balance, incoming takes off it). The rows `generate_station_transaction` writes for operations and cash requests have no direction and are skipped, because their cost is counted from `CarOperation` / `CompanyCashRequest`. An old manual row with no direction therefore shows up in the station's first snapshot difference.
+- Admin `StationSnapshotAdmin` (add by station only, no change/delete, `difference` min/max filter, search by station name), API `GET /api/v1/configrations/station-snapshots/` (`DashboardPermission`; filters `station`, `date_from`, `date_to`; `search` on station name), and `python manage.py generate_station_snapshots` (same `--batch-size` / `--pause` as the company command).
 
 ## Accounting App Overview
 
