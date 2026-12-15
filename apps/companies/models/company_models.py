@@ -187,15 +187,18 @@ class Car(AbstractBaseModel):
         return self.balance_holder.balance
 
     def deduct_balance(self, amount):
-        """Subtract ``amount`` from the balance funding this car and persist it."""
+        """Subtract ``amount`` from the balance funding this car and persist it.
+
+        The database subtracts from the value stored in the row, not from the
+        one this instance read earlier, so two operations charging the same
+        balance at once both land. The holder is refreshed to the new value.
+        """
         amount = amount if isinstance(amount, Decimal) else Decimal(str(amount))
         holder = self.balance_holder
-        holder.balance = (
-            holder.balance
-            if isinstance(holder.balance, Decimal)
-            else Decimal(str(holder.balance))
-        ) - amount
-        holder.save(update_fields=["balance"])
+        type(holder).objects.filter(pk=holder.pk).update(
+            balance=models.F("balance") - amount
+        )
+        holder.refresh_from_db(fields=["balance"])
         return holder.balance
 
     def is_available_today(self):

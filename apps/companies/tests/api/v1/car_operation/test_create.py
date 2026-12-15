@@ -163,6 +163,8 @@ class TestCarOperationCreate:
         assert company_txn.status == CompanyKhaznaTransaction.TransactionStatus.APPROVED
         assert company_txn.created_by_id == self.admin.id
         assert self.car.plate in company_txn.description
+        # the car paid for it
+        assert company_txn.balance_after == Decimal("900.00")
 
         station_txn = StationKhaznaTransaction.objects.get()
         assert station_txn.station_id == branch.station_id
@@ -171,6 +173,8 @@ class TestCarOperationCreate:
         assert station_txn.is_internal is False
         assert station_txn.status == StationKhaznaTransaction.TransactionStatus.APPROVED
         assert station_txn.created_by_id == station_worker.id
+        # recorded after the station cost came off the branch
+        assert station_txn.balance_after == Decimal("400.00")
 
         money_user_ids = set(
             Notification.objects.filter(

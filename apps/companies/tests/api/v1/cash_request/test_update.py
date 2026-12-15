@@ -128,6 +128,11 @@ class TestCashRequestUpdate:
         assert station_txn.created_by_id == station_worker.id
         assert company_driver.name in station_txn.description
         assert "105.00" in station_txn.description
+        # after the station cost came off the branch
+        assert station_txn.balance_after == Decimal("95.00")
+        # raised by someone other than the owner, so the branch paid for it
+        company_branch.refresh_from_db()
+        assert company_txn.balance_after == company_branch.balance
 
         money_user_ids = set(
             Notification.objects.filter(

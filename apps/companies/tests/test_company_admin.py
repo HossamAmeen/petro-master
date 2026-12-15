@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from apps.accounting.models import CompanyKhaznaTransaction
 from apps.companies.balance_check import collect_transactions_vs_operations
+from apps.companies.models.company_cash_models import CompanyCashRequest
 from apps.companies.models.operation_model import CarOperation
 
 pytestmark = pytest.mark.django_db
@@ -59,6 +60,7 @@ class TestCollectTransactionsVsOperations:
                 "total_cost": Decimal("0.00"),
                 "total_company_cost": Decimal("0.00"),
             },
+            "cash_requests": {"count": 0, "total_company_cost": Decimal("0.00")},
             "balances": {
                 # the setup's operation factory creates a branch and a car
                 "branches_count": 1,
@@ -73,8 +75,11 @@ class TestCollectTransactionsVsOperations:
             "reconciliation_difference": Decimal("0.00"),
         }
 
-    def test_only_approved_non_internal_transactions_count_success(self):
+    def test_only_approved_non_internal_directional_transactions_count_success(
+        self,
+    ):
         self.transaction(amount=Decimal("1000.00"), is_incoming=False)
+        # written for a cash request or a cloned operation: counted from those
         self.transaction(amount=Decimal("500.00"), is_incoming=None)
         self.transaction(amount=Decimal("200.00"), is_incoming=True)
         self.transaction(amount=Decimal("300.00"), is_incoming=False, is_internal=True)
@@ -90,11 +95,11 @@ class TestCollectTransactionsVsOperations:
         transactions = collect_transactions_vs_operations(self.company)["transactions"]
 
         assert transactions == {
-            "deposits": Decimal("1500.00"),
-            "deposits_count": 2,
+            "deposits": Decimal("1000.00"),
+            "deposits_count": 1,
             "withdrawals": Decimal("200.00"),
             "withdrawals_count": 1,
-            "net": Decimal("1300.00"),
+            "net": Decimal("800.00"),
         }
 
     def test_only_completed_operations_of_the_company_count_success(self):
@@ -174,6 +179,44 @@ class TestCollectTransactionsVsOperations:
 
         # 900 - 330 - 200 = 370
         assert summary["reconciliation_difference"] == Decimal("370.00")
+
+    def test_cash_requests_not_rejected_are_subtracted_success(
+        self, company_branch, cash_request_factory, driver_factory
+    ):
+        from apps.companies.tests.helpers import set_balance
+
+        driver = driver_factory()
+        other_driver = driver_factory(branch=self.other_company_branch)
+        for status, cost in (
+            (CompanyCashRequest.Status.IN_PROGRESS, "105.00"),
+            (CompanyCashRequest.Status.APPROVED, "210.00"),
+            (CompanyCashRequest.Status.REJECTED, "999.00"),
+        ):
+            cash_request_factory(
+                company=self.company,
+                driver=driver,
+                status=status,
+                company_cost=Decimal(cost),
+            )
+        cash_request_factory(
+            company=self.other_company,
+            driver=other_driver,
+            company_cost=Decimal("777.00"),
+        )
+        # the approved request wrote a transaction with no direction
+        self.transaction(amount=Decimal("210.00"), is_incoming=None)
+        self.transaction(amount=Decimal("1000.00"), is_incoming=False)
+        # what is left after both requests took their cost off the branch
+        set_balance(company_branch, "685.00")
+
+        summary = collect_transactions_vs_operations(self.company)
+
+        assert summary["cash_requests"] == {
+            "count": 2,
+            "total_company_cost": Decimal("315.00"),
+        }
+        # 1000 in - 315 cash requests - 685 held
+        assert summary["reconciliation_difference"] == Decimal("0.00")
 
 
 class TestTransactionsVsOperationsAdminView:

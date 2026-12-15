@@ -83,7 +83,11 @@ class TestCompanyKhaznaTransactionRetrieve:
         assert response.data["id"] == tx.id
         assert response.data["company"] == self.company.id
         assert response.data["company_branch"] == self.company_branch.id
-        assert response.data["created_by"] == self.admin.id
+        # name only: company users must not see staff contact details
+        assert response.data["created_by"] == {
+            "id": self.admin.id,
+            "name": self.admin.name,
+        }
 
     def test_retrieve_company_owner_cannot_see_other_company_transaction_fail(
         self, company_owner, other_company, other_company_branch

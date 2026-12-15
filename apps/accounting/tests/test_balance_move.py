@@ -8,6 +8,8 @@ per caller.
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from apps.companies.models.company_models import Company, CompanyBranch
 from apps.stations.models.stations_models import Station, StationBranch
@@ -211,7 +213,6 @@ class TestBalanceMoveWritesOneColumn:
     def test_company_transaction_updates_only_balance_success(
         self,
         request,
-        django_assert_num_queries,
         company_transaction_factory,
         destination_fixture,
         model,
@@ -221,12 +222,130 @@ class TestBalanceMoveWritesOneColumn:
             amount=Decimal("5.00"), is_incoming=False
         )
 
-        with django_assert_num_queries(2) as captured:
+        with CaptureQueriesContext(connection) as captured:
             transaction.update_company_balance(destination)
 
-        update = captured.captured_queries[0]["sql"]
+        # the move runs in its own (nested) transaction; its savepoint
+        # statements aside: move, refresh, then record the balance
+        queries = [
+            query["sql"]
+            for query in captured.captured_queries
+            if not query["sql"].upper().startswith(("SAVEPOINT", "RELEASE"))
+        ]
+        assert len(queries) == 3
+        update = queries[0]
         assert update.lower().startswith("update")
         assert model._meta.db_table in update
         assert "balance" in update
         # the one column the move is allowed to write
         assert "name" not in update.lower()
+        recorded = queries[2].lower()
+        assert recorded.startswith("update")
+        assert "balance_after" in recorded
+
+
+class TestBalanceAfter:
+    """`balance_after` is the moved account's balance once the money landed."""
+
+    def test_company_move_records_the_new_balance_success(
+        self, company_branch, company_transaction_factory
+    ):
+        branch = set_balance(company_branch, "500.00")
+        transaction = company_transaction_factory(
+            amount=Decimal("125.50"), is_incoming=True
+        )
+
+        transaction.update_company_balance(branch)
+
+        transaction.refresh_from_db()
+        assert transaction.balance_after == Decimal("374.50")
+
+    def test_station_move_counts_from_the_stored_balance_success(
+        self, station, admin_user
+    ):
+        from apps.accounting.models import StationKhaznaTransaction
+
+        station = set_balance(station, "100.00")
+        transaction = StationKhaznaTransaction.objects.create(
+            station=station,
+            amount=Decimal("40.00"),
+            is_incoming=False,
+            reference_code="BALAFTER1",
+            created_by=admin_user,
+        )
+        # another request moved the station meanwhile
+        Station.objects.filter(pk=station.pk).update(balance=Decimal("300.00"))
+
+        transaction.update_station_balance(station)
+
+        transaction.refresh_from_db()
+        assert transaction.balance_after == Decimal("340.00")
+
+    def test_new_transaction_has_no_balance_after_success(
+        self, company_transaction_factory
+    ):
+        transaction = company_transaction_factory(amount=Decimal("10.00"))
+
+        assert transaction.balance_after is None
+
+
+class TestGenerateTransactionBalanceAfter:
+    @pytest.fixture(autouse=True)
+    def setup(self, admin_user):
+        self.user = admin_user
+
+    def test_company_transaction_reads_the_holder_balance_success(
+        self, company, company_branch
+    ):
+        from apps.accounting.helpers import generate_company_transaction
+        from apps.accounting.models import CompanyKhaznaTransaction
+
+        branch = set_balance(company_branch, "250.00")
+        # a pending F() expression on the instance must not leak in
+        CompanyBranch.objects.filter(pk=branch.pk).update(balance=Decimal("90.00"))
+
+        generate_company_transaction(
+            company_id=company.id,
+            company_branch_id=branch.id,
+            amount=Decimal("10.00"),
+            status=CompanyKhaznaTransaction.TransactionStatus.APPROVED,
+            description="test",
+            created_by_id=self.user.id,
+            balance_holder=branch,
+        )
+
+        assert CompanyKhaznaTransaction.objects.get().balance_after == Decimal("90.00")
+
+    def test_station_transaction_without_holder_stores_nothing_success(self, station):
+        from apps.accounting.helpers import generate_station_transaction
+        from apps.accounting.models import StationKhaznaTransaction
+
+        generate_station_transaction(
+            station_id=station.id,
+            amount=Decimal("10.00"),
+            status=StationKhaznaTransaction.TransactionStatus.APPROVED,
+            description="test",
+            created_by_id=self.user.id,
+        )
+
+        assert StationKhaznaTransaction.objects.get().balance_after is None
+
+    def test_station_transaction_reads_the_branch_balance_success(
+        self, station, branch
+    ):
+        from apps.accounting.helpers import generate_station_transaction
+        from apps.accounting.models import StationKhaznaTransaction
+
+        branch = set_balance(branch, "-75.00")
+
+        generate_station_transaction(
+            station_id=station.id,
+            station_branch_id=branch.id,
+            amount=Decimal("75.00"),
+            status=StationKhaznaTransaction.TransactionStatus.APPROVED,
+            description="test",
+            created_by_id=self.user.id,
+            balance_holder=branch,
+        )
+
+        assert StationKhaznaTransaction.objects.get().balance_after == Decimal("-75.00")

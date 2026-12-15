@@ -150,19 +150,63 @@ def _cash_requests(company):
     return totals
 
 
-def collect_transactions_vs_operations(company):
-    """Real money moved for ``company`` next to what its car operations cost.
+def _directional_transactions(company):
+    """Approved, non-internal khazna rows that carry a direction.
 
-    Transactions are the approved, non-internal khazna rows, signed as in the
-    balance check: an incoming one took money out of the company, any other
+    The rows ``generate_company_transaction`` writes for a cash request or a
+    cloned operation have no direction (``is_incoming`` NULL): they are left
+    out, because what they cost is counted from the cash request or the
+    operation itself.
+    """
+    rows = Q(status=APPROVED, is_internal=False)
+    credit = rows & Q(is_incoming=False)
+    debit = rows & Q(is_incoming=True)
+    totals = CompanyKhaznaTransaction.objects.filter(company=company).aggregate(
+        deposits=_amount(credit),
+        deposits_count=Count("id", filter=credit),
+        withdrawals=_amount(debit),
+        withdrawals_count=Count("id", filter=debit),
+    )
+    totals["deposits"] = _money(totals["deposits"])
+    totals["withdrawals"] = _money(totals["withdrawals"])
+    totals["net_deposits"] = totals["deposits"] - totals["withdrawals"]
+    return totals
+
+
+def _spent_cash_requests(company):
+    """Cash requests that still hold their ``company_cost``: it is taken off a
+    balance when the request is raised and given back only on rejection."""
+    requests = CompanyCashRequest.objects.filter(
+        Q(company=company) | Q(driver__branch__company=company)
+    )
+    totals = (
+        CompanyCashRequest.objects.filter(
+            pk__in=requests.values("pk"),
+        )
+        .exclude(status=CompanyCashRequest.Status.REJECTED)
+        .aggregate(count=Count("id"), total_company_cost=_sum("company_cost"))
+    )
+    totals["total_company_cost"] = _money(totals["total_company_cost"])
+    return totals
+
+
+def collect_transactions_vs_operations(company):
+    """Real money moved for ``company`` next to what its car operations and
+    cash requests cost.
+
+    Transactions are the approved, non-internal khazna rows that have a
+    direction: an incoming one took money out of the company, an outgoing one
     put money in. Operations are the completed ones, since an operation only
-    charges a balance when it completes.
+    charges a balance when it completes. Cash requests are the ones not
+    rejected, since a request charges a balance as soon as it is raised.
 
     Also shows how much money is currently held (company balance, branch
     balances, car balances) and the reconciliation difference:
-        difference = net_transactions - total_company_cost - total_held_balance
+        difference = net_transactions - total_company_cost
+                     - cash_requests_cost - total_held_balance
     """
-    transactions = _transactions(company)
+    transactions = _directional_transactions(company)
+    cash_requests = _spent_cash_requests(company)
     operations = CarOperation.objects.filter(
         car__branch__company=company,
         status=CarOperation.OperationStatus.COMPLETED,
@@ -186,8 +230,12 @@ def collect_transactions_vs_operations(company):
     )
     total_held_balance = company_balance + branches_balance + cars_balance
 
-    # net transactions - total company_cost - what is currently held in balances
-    reconciliation_difference = _money(net - total_company_cost - total_held_balance)
+    # net transactions - what operations and cash requests cost
+    # - what is currently held in balances
+    cash_requests_cost = cash_requests["total_company_cost"]
+    reconciliation_difference = _money(
+        net - total_company_cost - cash_requests_cost - total_held_balance
+    )
 
     return {
         "transactions": {
@@ -201,6 +249,10 @@ def collect_transactions_vs_operations(company):
             "count": operations["count"],
             "total_cost": total_cost,
             "total_company_cost": total_company_cost,
+        },
+        "cash_requests": {
+            "count": cash_requests["count"],
+            "total_company_cost": cash_requests_cost,
         },
         "balances": {
             "branches_count": len(branches),

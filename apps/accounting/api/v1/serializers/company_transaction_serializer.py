@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.accounting.models import (
@@ -15,6 +16,7 @@ from apps.companies.models.company_models import CompanyBranch
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.generate_code import generate_unique_code
+from apps.shared.locks import locked_status
 from apps.stations.api.v1.serializers import (
     StationBranchWithDistrictSerializer,
     StationNameSerializer,
@@ -23,7 +25,16 @@ from apps.users.models import CompanyUser, StationOwner
 from apps.users.v1.serializers.user_serializers import SingleUserSerializer
 
 
+class TransactionCreatorSerializer(serializers.Serializer):
+    """Who wrote a transaction, without contact details: company users see
+    rows written by platform staff and station workers."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
 class ListCompanyKhaznaTransactionSerializer(serializers.ModelSerializer):
+    created_by = TransactionCreatorSerializer(read_only=True)
 
     class Meta:
         model = CompanyKhaznaTransaction
@@ -108,8 +119,9 @@ class UpdateCompanyKhaznaTransactionSerializer(serializers.ModelSerializer):
             raise CustomValidationError("الشركة غير مطابقة للفرع")
         return attrs
 
+    @transaction.atomic
     def update(self, instance, validated_data):
-        if instance.status in [
+        if locked_status(instance) in [
             KhaznaTransaction.TransactionStatus.APPROVED,
             KhaznaTransaction.TransactionStatus.DECLINED,
         ]:
@@ -223,8 +235,9 @@ class UpdateStationKhaznaTransactionSerializer(serializers.ModelSerializer):
             raise CustomValidationError("المحطة غير مطابقة للفرع")
         return attrs
 
+    @transaction.atomic
     def update(self, instance, validated_data):
-        if instance.status in [
+        if locked_status(instance) in [
             KhaznaTransaction.TransactionStatus.APPROVED,
             KhaznaTransaction.TransactionStatus.DECLINED,
         ]:

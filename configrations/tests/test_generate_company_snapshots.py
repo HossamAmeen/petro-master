@@ -72,6 +72,63 @@ class TestTakeCompanySnapshot:
         # 1000 in - 330 spent - 350 still held
         assert snapshot.difference == Decimal("320.00")
 
+    def test_snapshot_subtracts_cash_requests_success(
+        self, company_transaction_factory, cash_request_factory, driver_factory
+    ):
+        company_transaction_factory(amount=Decimal("1000.00"), is_incoming=False)
+        cash_request_factory(
+            company=self.company,
+            driver=driver_factory(),
+            company_cost=Decimal("150.00"),
+        )
+        set_balance(self.branch, "850.00")
+
+        snapshot = take_company_snapshot(self.company)
+
+        assert snapshot.cash_requests_cost == Decimal("150.00")
+        assert snapshot.net_transactions == Decimal("1000.00")
+        # 1000 in - 150 cash request - 850 held
+        assert snapshot.difference == Decimal("0.00")
+
+    def test_unchanged_difference_gives_zero_next_time_success(
+        self, company_transaction_factory
+    ):
+        company_transaction_factory(amount=Decimal("500.00"), is_incoming=False)
+        first = take_company_snapshot(self.company)
+
+        second = take_company_snapshot(self.company)
+
+        assert first.difference == Decimal("500.00")
+        assert second.difference == Decimal("0.00")
+
+    def test_difference_is_net_of_every_previous_snapshot_success(
+        self, company_transaction_factory
+    ):
+        company_transaction_factory(amount=Decimal("500.00"), is_incoming=False)
+        take_company_snapshot(self.company)
+        company_transaction_factory(amount=Decimal("200.00"), is_incoming=False)
+        take_company_snapshot(self.company)
+        company_transaction_factory(amount=Decimal("50.00"), is_incoming=True)
+
+        third = take_company_snapshot(self.company)
+
+        assert third.difference == Decimal("-50.00")
+        # the snapshots add up to the live difference
+        assert sum(
+            CompanySnapshot.objects.values_list("difference", flat=True)
+        ) == Decimal("650.00")
+
+    def test_other_company_snapshots_are_not_subtracted_success(
+        self, other_company, company_transaction_factory
+    ):
+        company_transaction_factory(amount=Decimal("500.00"), is_incoming=False)
+        take_company_snapshot(other_company)
+        CompanySnapshot.objects.update(difference=Decimal("999.00"))
+
+        snapshot = take_company_snapshot(self.company)
+
+        assert snapshot.difference == Decimal("500.00")
+
 
 class TestGenerateCompanySnapshotsCommand:
     @pytest.fixture(autouse=True)

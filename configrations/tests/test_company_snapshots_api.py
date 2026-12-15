@@ -82,6 +82,7 @@ class TestCompanySnapshotList:
             "total_balance": "75.50",
             "net_transactions": "0.00",
             "total_company_cost": "0.00",
+            "cash_requests_cost": "0.00",
             "difference": "-75.50",
         }
 

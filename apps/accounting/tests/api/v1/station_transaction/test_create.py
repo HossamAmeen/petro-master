@@ -108,6 +108,13 @@ class TestStationKhaznaTransactionCreate:
         tx = StationKhaznaTransaction.objects.get(id=response.data["id"])
         assert tx.created_by_id == self.admin.id
 
+    def test_create_pending_records_no_balance_after_success(self):
+        response = self.create(status="pending", is_incoming=True, amount="30.00")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        txn = StationKhaznaTransaction.objects.get(pk=response.data["id"])
+        assert txn.balance_after is None
+
     def test_create_pending_does_not_touch_balance_or_notify_success(self):
         self.set_branch_balance("100.00")
         notifications_before = Notification.objects.count()
@@ -129,6 +136,8 @@ class TestStationKhaznaTransactionCreate:
         assert response.status_code == status.HTTP_201_CREATED
         self.branch.refresh_from_db()
         assert self.branch.balance == Decimal("70.00")
+        txn = StationKhaznaTransaction.objects.get(pk=response.data["id"])
+        assert txn.balance_after == Decimal("70.00")
         notification = Notification.objects.get(user_id=branch_manager.id)
         assert notification.type == Notification.NotificationType.MONEY
         assert self.branch.name in notification.title

@@ -1,13 +1,18 @@
 from django import forms
 from django.contrib import admin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import JsonResponse
 from django.urls import path, reverse
 
-from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransaction
+from apps.accounting.models import (
+    CompanyKhaznaTransaction,
+    KhaznaTransaction,
+    StationKhaznaTransaction,
+)
 from apps.companies.models.company_models import CompanyBranch
 from apps.notifications.models import Notification
 from apps.shared.generate_code import generate_unique_code
+from apps.shared.locks import locked_status
 from apps.shared.mixins.single_submit import (
     SingleSubmitAdminMixin,
     SingleSubmitFormMixin,
@@ -125,12 +130,14 @@ class CompanyKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
         "id",
         "amount",
         "is_incoming",
+        "balance_after",
         "status",
         "reference_code",
         "description",
         "method",
         "company",
         "is_internal",
+        "created_by",
         "created",
         "modified",
     )
@@ -144,6 +151,7 @@ class CompanyKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
         "reference_code",
         "is_internal",
         "for_what",
+        "balance_after",
         "reviewed_by",
         "created_with_ms",
         "modified_with_ms",
@@ -200,6 +208,11 @@ class CompanyKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
             )
             super().save_model(request, obj, form, change)
         else:
+            # the change view runs in a transaction: hold the row so two
+            # admins approving the same pending transaction cannot both move
+            # the balance
+            if locked_status(obj) != KhaznaTransaction.TransactionStatus.PENDING:
+                raise PermissionDenied("This transaction is no longer pending.")
             obj.updated_by = request.user
             super().save_model(request, obj, form, change)
 
@@ -255,7 +268,7 @@ class CompanyKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
     modified_with_ms.short_description = "Modified (with ms)"
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("company")
+        qs = super().get_queryset(request).select_related("company", "created_by")
         return qs
 
 
@@ -320,12 +333,14 @@ class StationKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
         "id",
         "amount",
         "is_incoming",
+        "balance_after",
         "status",
         "reference_code",
         "description",
         "method",
         "station",
         "is_internal",
+        "created_by",
         "created",
         "modified",
     )
@@ -345,6 +360,7 @@ class StationKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
         "id",
         "reference_code",
         "is_internal",
+        "balance_after",
         "reviewed_by",
         "created",
         "modified",
@@ -395,6 +411,11 @@ class StationKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
             )
             super().save_model(request, obj, form, change)
         else:
+            # the change view runs in a transaction: hold the row so two
+            # admins approving the same pending transaction cannot both move
+            # the balance
+            if locked_status(obj) != KhaznaTransaction.TransactionStatus.PENDING:
+                raise PermissionDenied("This transaction is no longer pending.")
             obj.updated_by = request.user
             super().save_model(request, obj, form, change)
 
@@ -434,5 +455,5 @@ class StationKhaznaTransactionAdmin(SingleSubmitAdminMixin, admin.ModelAdmin):
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("station")
+        qs = super().get_queryset(request).select_related("station", "created_by")
         return qs

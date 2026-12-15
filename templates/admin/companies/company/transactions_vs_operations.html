@@ -208,6 +208,11 @@
                         <td class="count">{{ summary.operations.count }}</td>
                         <td class="amount">&minus; {{ summary.operations.total_company_cost|floatformat:"2g" }}</td>
                     </tr>
+                    <tr>
+                        <td>{% trans "Cash requests not rejected: total company cost" %}</td>
+                        <td class="count">{{ summary.cash_requests.count }}</td>
+                        <td class="amount">&minus; {{ summary.cash_requests.total_company_cost|floatformat:"2g" }}</td>
+                    </tr>
 
                     {# Held balances #}
                     <tr class="separator">

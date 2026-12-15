@@ -20,16 +20,17 @@ from apps.shared.permissions import AdminPermission, DashboardPermission
 from apps.stations.models.service_models import Service
 from apps.stations.models.stations_models import Station, StationBranch
 from apps.users.models import User
-from configrations.filters import CompanySnapshotFilter
+from configrations.filters import CompanySnapshotFilter, StationSnapshotFilter
 from configrations.serializers import (
     CompanySnapshotSerializer,
     ConfigrationsSerializer,
     ContactUsSerializer,
     SliderSerializer,
+    StationSnapshotSerializer,
 )
 from configrations.throttles import ContactUsRateThrottle
 
-from .models import CompanySnapshot, ConfigrationsModel, Slider
+from .models import CompanySnapshot, ConfigrationsModel, Slider, StationSnapshot
 
 
 class ConfigrationsView(APIView):
@@ -188,3 +189,13 @@ class CompanySnapshotViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated, DashboardPermission]
     filterset_class = CompanySnapshotFilter
     search_fields = ["company__name"]
+
+
+class StationSnapshotViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Read-only list of the snapshots stored by ``generate_station_snapshots``."""
+
+    queryset = StationSnapshot.objects.select_related("station").order_by("-id")
+    serializer_class = StationSnapshotSerializer
+    permission_classes = [IsAuthenticated, DashboardPermission]
+    filterset_class = StationSnapshotFilter
+    search_fields = ["station__name"]

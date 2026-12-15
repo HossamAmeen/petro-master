@@ -11,6 +11,7 @@ from apps.accounting.models import StationKhaznaTransaction
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.constants import DASHBOARD_ROLES
+from apps.shared.locks import lock_rows
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CustomerSupportReadOnlyPermission,
@@ -32,7 +33,11 @@ from apps.stations.api.v1.serializers import (
 )
 from apps.stations.filters import StationBranchFilter
 from apps.stations.models.service_models import Service
-from apps.stations.models.stations_models import StationBranch, StationBranchService
+from apps.stations.models.stations_models import (
+    Station,
+    StationBranch,
+    StationBranchService,
+)
 from apps.users.models import StationBranchManager, User
 
 SERVICE_CATEGORY_CHOICES = {
@@ -118,6 +123,12 @@ class StationBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
 
         with transaction.atomic():
             station = station_branch.station
+            # Both balances are read, checked and written back: lock them
+            # (station first, as every money path does) and read them fresh.
+            lock_rows(Station, station.pk)
+            lock_rows(StationBranch, station_branch.pk)
+            station.refresh_from_db()
+            station_branch.refresh_from_db()
             if serializer.validated_data["type"] == "add":
                 station.refresh_from_db()
                 if station.balance >= serializer.validated_data["amount"]:
@@ -135,6 +146,7 @@ class StationBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         description=message,
                         is_internal=True,
                         created_by_id=request.user.id,
+                        balance_holder=station_branch,
                     )
                     notification_users = list(
                         station_branch.managers.values_list("user_id", flat=True)
@@ -171,6 +183,7 @@ class StationBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
                         description=message,
                         is_internal=True,
                         created_by_id=request.user.id,
+                        balance_holder=station_branch,
                     )
                     notification_users = list(
                         station_branch.managers.values_list("user_id", flat=True)

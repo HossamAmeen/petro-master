@@ -85,6 +85,7 @@ class TestCompanyBranchUpdateBalance:
         assert CompanyKhaznaTransaction.objects.filter(
             company_id=company.id,
             company_branch_id=company_branch.id,
+            balance_after=Decimal("40.00"),
             amount=Decimal("40.00"),
             is_internal=True,
             for_what=CompanyKhaznaTransaction.ForWhat.CAR,

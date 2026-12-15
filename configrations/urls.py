@@ -5,6 +5,7 @@ from .views import (
     ConfigrationsView,
     ContactUsView,
     SliderView,
+    StationSnapshotViewSet,
     StatisticsViewSet,
 )
 
@@ -17,5 +18,10 @@ urlpatterns = [
         "company-snapshots/",
         CompanySnapshotViewSet.as_view({"get": "list"}),
         name="company-snapshots",
+    ),
+    path(
+        "station-snapshots/",
+        StationSnapshotViewSet.as_view({"get": "list"}),
+        name="station-snapshots",
     ),
 ]

@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from django.contrib import admin
 
-from apps.companies.models.company_models import Car
+from apps.companies.models.company_models import Car, CompanyBranch
 from apps.companies.tests.helpers import set_balance
 
 pytestmark = pytest.mark.django_db
@@ -124,6 +124,21 @@ class TestCarBalanceSource:
 
         self.company.refresh_from_db()
         assert self.company.balance == Decimal("-15.00")
+
+    def test_deduct_balance_counts_from_the_stored_balance_success(self):
+        """Another request charged the branch after this car was loaded: the
+        deduction lands on top of it instead of overwriting it."""
+        car = self.car_with(Car.BalanceSource.BRANCH)
+        set_balance(self.branch, "100.00")
+        car.branch.refresh_from_db()
+        CompanyBranch.objects.filter(pk=self.branch.pk).update(balance=Decimal("70.00"))
+
+        remaining = car.deduct_balance(Decimal("20.00"))
+
+        # 70 - 20, not the 100 - 20 this instance could see
+        assert remaining == Decimal("50.00")
+        self.branch.refresh_from_db()
+        assert self.branch.balance == Decimal("50.00")
 
     def test_deduct_balance_persists_the_holder_success(self):
         car = self.car_with(Car.BalanceSource.BRANCH)

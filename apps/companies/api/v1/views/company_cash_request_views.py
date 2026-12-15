@@ -26,9 +26,10 @@ from apps.companies.api.v1.serializers.company_cash_request_serializers import (
     ListCompanyCashRequestSerializer,
 )
 from apps.companies.models.company_cash_models import CompanyCashRequest
-from apps.companies.models.company_models import Company, CompanyBranch
+from apps.companies.models.company_models import Company, CompanyBranch, Driver
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
+from apps.shared.locks import lock_rows
 from apps.shared.mixins.inject_user_mixins import InjectCompanyUserMixin
 from apps.shared.permissions import CustomerSupportReadOnlyPermission
 from apps.stations.models.stations_models import StationBranch
@@ -143,6 +144,7 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
     )
     @transaction.atomic
     def create(self, request, *args, **kwargs):
+        self._lock_for_new_request(request)
         serializer = self.get_serializer(
             data=request.data, context={"request": request}
         )
@@ -188,9 +190,33 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
             data["otp"] = cash_request.otp
         return Response(data, status=status.HTTP_201_CREATED)
 
+    @staticmethod
+    def _lock_for_new_request(request):
+        """Hold the balance the request will be paid from and the driver, so
+        two requests raised at once cannot both pass the balance check or the
+        one-open-request-per-driver check."""
+        try:
+            driver_id = int(request.data.get("driver"))
+        except (TypeError, ValueError):
+            return  # the serializer reports the bad driver
+        if request.user.role == User.UserRoles.CompanyOwner:
+            lock_rows(Company, request.company_id)
+        else:
+            lock_rows(
+                CompanyBranch,
+                *CompanyBranch.objects.filter(drivers__id=driver_id).values_list(
+                    "pk", flat=True
+                ),
+            )
+        lock_rows(Driver, driver_id)
+
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
-        item = self.get_object()
+        # Locked so a rejection and an approval of the same request cannot
+        # both go through (one refunding the company, one paying the station).
+        item = CompanyCashRequest.objects.select_for_update().get(
+            pk=self.get_object().pk
+        )
         if item.status == CompanyCashRequest.Status.IN_PROGRESS:
             item.status = CompanyCashRequest.Status.REJECTED
             item.save()
@@ -210,7 +236,13 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
 
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
-        cash_request = CompanyCashRequest.objects.filter(id=kwargs["pk"]).first()
+        # Locked so two approvals (or an approval and a rejection) of the same
+        # request run one after the other; the second then fails validation.
+        cash_request = (
+            CompanyCashRequest.objects.select_for_update()
+            .filter(id=kwargs["pk"])
+            .first()
+        )
         if not cash_request:
             raise CustomValidationError(
                 message="الطلب غير موجود", status_code=status.HTTP_404_NOT_FOUND
@@ -231,6 +263,12 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
 
         # company
         message = f"تم تسليم طلب نقدي بقيمة {cash_request.company_cost:.2f} للسائق {cash_request.driver.name}"  # noqa
+        # create() took the cost off the company when its owner raised the
+        # request, off the driver's branch otherwise
+        raised_by_owner = (
+            cash_request.created_by is not None
+            and cash_request.created_by.role == User.UserRoles.CompanyOwner
+        )
         generate_company_transaction(
             company_id=company_branch.company_id,
             company_branch_id=company_branch.id,
@@ -240,6 +278,9 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
             is_internal=False,
             for_what=CompanyKhaznaTransaction.ForWhat.DRIVER,
             created_by_id=request.user.id,
+            balance_holder=(
+                company_branch.company if raised_by_owner else company_branch
+            ),
         )
         notification_users = list(
             CompanyBranchManager.objects.filter(
@@ -263,6 +304,9 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
             cash_request.amount * station_branch.cash_request_fees / 100
         ) + cash_request.amount
         message = f"تم تسليم طلب نقدي بقيمة {station_cost:.2f} للسائق {cash_request.driver.name}"  # noqa
+        StationBranch.objects.select_for_update().filter(
+            id=cash_request.station_branch_id
+        ).update(balance=F("balance") - station_cost)
         generate_station_transaction(
             station_id=station_branch.station_id,
             station_branch_id=station_branch.id,
@@ -271,6 +315,7 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
             description=message,
             created_by_id=request.user.id,
             is_internal=False,
+            balance_holder=station_branch,
         )
         notification_users = list(
             StationBranchManager.objects.filter(
@@ -290,9 +335,6 @@ class CompanyCashRequestViewSet(InjectCompanyUserMixin, viewsets.ModelViewSet):
                 description=message,
                 type=Notification.NotificationType.MONEY,
             )
-        StationBranch.objects.select_for_update().filter(
-            id=cash_request.station_branch_id
-        ).update(balance=F("balance") - station_cost)
 
         cash_request.station_cost = station_cost
         cash_request.save(update_fields=["station_cost"])

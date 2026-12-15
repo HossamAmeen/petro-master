@@ -1,7 +1,18 @@
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F
 
 from apps.utilities.models.abstract_base_model import AbstractBaseModel
+
+
+def current_balance(holder):
+    """``holder``'s balance read from its row, so a pending ``F()`` expression
+    or a stale instance never leaks into what is stored."""
+    return (
+        type(holder)
+        .objects.filter(pk=holder.pk)
+        .values_list("balance", flat=True)
+        .first()
+    )
 
 
 class KhaznaTransaction(AbstractBaseModel):
@@ -45,6 +56,15 @@ class KhaznaTransaction(AbstractBaseModel):
     is_internal = models.BooleanField(
         default=False, help_text="True if the transaction is internal."
     )
+    balance_after = models.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Balance of the account this transaction moved, right after it. "
+        "Empty for transactions that moved no balance yet (pending, declined) "
+        "and for rows written before this was recorded.",
+    )
 
     def __str__(self):
         return f"{'IN' if self.is_incoming else 'OUT'} | {self.amount} | {self.reference_code}"  # noqa
@@ -60,12 +80,21 @@ class KhaznaTransaction(AbstractBaseModel):
         reverts a concurrent edit to the rest of the row.
         """
         shift = -self.amount if self.is_incoming else self.amount
-        type(destination).objects.filter(pk=destination.pk).update(
-            balance=F("balance") + shift
-        )
-        # Callers go on using the instance they handed in, so bring its stale
-        # balance back in line with the row.
-        destination.refresh_from_db(fields=["balance"])
+        # One transaction, so the UPDATE's row lock is still held when the new
+        # balance is read back: no other move can land in between, and
+        # ``balance_after`` is exactly the balance this move produced.
+        with transaction.atomic():
+            type(destination).objects.filter(pk=destination.pk).update(
+                balance=F("balance") + shift
+            )
+            # Callers go on using the instance they handed in, so bring its
+            # stale balance back in line with the row.
+            destination.refresh_from_db(fields=["balance"])
+            # the column lives on the parent table, whose id is the child's pk
+            self.balance_after = destination.balance
+            KhaznaTransaction.objects.filter(pk=self.pk).update(
+                balance_after=self.balance_after
+            )
         return destination.balance
 
 
