@@ -41,6 +41,21 @@ class ListCompanyKhaznaTransactionSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class ListCompanyHomeKhaznaTransactionSerializer(serializers.ModelSerializer):
+    """Recent transactions on the company home page.
+
+    The company mobile app reads ``created_by`` as a plain user id (an int) and
+    fails on the whole home page when it gets an object. Keep ``created_by`` the
+    model's id; the creator's id and name are under ``created_by_user``.
+    """
+
+    created_by_user = TransactionCreatorSerializer(source="created_by", read_only=True)
+
+    class Meta:
+        model = CompanyKhaznaTransaction
+        fields = "__all__"
+
+
 class ListCompanyKhaznaTransactionForDashboardSerializer(serializers.ModelSerializer):
     company = CompanyNameSerializer()
     company_branch = ListCompanyBranchNameSerializer()
