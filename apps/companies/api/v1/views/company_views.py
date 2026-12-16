@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView, Response, status
 
 from apps.accounting.api.v1.serializers.company_transaction_serializer import (
-    ListCompanyKhaznaTransactionSerializer,
+    ListCompanyHomeKhaznaTransactionSerializer,
 )
 from apps.accounting.helpers import generate_company_transaction
 from apps.accounting.models import CompanyKhaznaTransaction
@@ -532,10 +532,10 @@ class CompanyHomeView(APIView):
             .distinct()
             .order_by("-id")[:3]
         )
-        response_data["company_transactions"] = ListCompanyKhaznaTransactionSerializer(
-            company_transactions,
-            many=True,
-        ).data
+        transactions_serializer = ListCompanyHomeKhaznaTransactionSerializer(
+            company_transactions, many=True
+        )
+        response_data["company_transactions"] = transactions_serializer.data
 
         response_data["branches"] = branches_id
         return Response(response_data)

@@ -6,7 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from apps.accounting.api.v1.serializers.company_transaction_serializer import (
-    ListCompanyKhaznaTransactionSerializer,
+    ListCompanyHomeKhaznaTransactionSerializer,
 )
 from apps.accounting.models import CompanyKhaznaTransaction
 from apps.companies.api.v1.serializers.car_operation_serializer import (
@@ -130,10 +130,10 @@ def company_home_for_owner(company_id):
         .distinct()
         .order_by("-id")[:3]
     )
-    response_data["company_transactions"] = ListCompanyKhaznaTransactionSerializer(
-        company_transactions,
-        many=True,
-    ).data
+    transactions_serializer = ListCompanyHomeKhaznaTransactionSerializer(
+        company_transactions, many=True
+    )
+    response_data["company_transactions"] = transactions_serializer.data
 
     response_data["branches"] = branches_id
     return response_data
