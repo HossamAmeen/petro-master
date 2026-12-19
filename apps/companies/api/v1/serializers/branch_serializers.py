@@ -10,8 +10,13 @@ from apps.utilities.serializers import BalanceUpdateSerializer
 
 
 class SingleBranchWithDistrictSerializer(serializers.ModelSerializer):
-    district = serializers.CharField(source="district.name")
-    city = serializers.CharField(source="district.city.name")
+    # A branch may have no district; both are then null.
+    district = serializers.CharField(
+        source="district.name", read_only=True, allow_null=True, default=None
+    )
+    city = serializers.CharField(
+        source="district.city.name", read_only=True, allow_null=True, default=None
+    )
 
     class Meta:
         model = CompanyBranch

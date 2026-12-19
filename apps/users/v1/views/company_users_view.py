@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
+    CompanyOwnerPermission,
     CompanyPermission,
     CustomerSupportReadOnlyPermission,
     DashboardPermission,
@@ -62,15 +63,17 @@ class CompanyBranchManagerViewSet(InjectUserMixin, viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == "list":
             return ListCompanyBranchManagerSerializer
-        if self.action == "create":
-            return CreateCompanyOwnerSerializer
         if self.action == "retrieve":
             return RetrieveCompanyBranchManagerSerializer
         return CompanyBranchManagerSerializer
 
     def get_permissions(self):
+        allowed = [CompanyPermission, DashboardPermission]
+        if self.action == "create":
+            # A branch manager may not add managers to the company.
+            allowed = [CompanyOwnerPermission, DashboardPermission]
         return [
             IsAuthenticated(),
-            EitherPermission([CompanyPermission, DashboardPermission]),
+            EitherPermission(allowed),
             CustomerSupportReadOnlyPermission(),
         ]

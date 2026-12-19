@@ -80,22 +80,38 @@ class TestCompanyBranchManagerUpdate:
         company_branch_manager.refresh_from_db()
         assert company_branch_manager.check_password("manager-pass-1")
 
-    def test_update_as_dashboard_raises_keyerror_fail(
-        self, auth_client, admin_user, company_branch_manager
+    def test_update_as_dashboard_success(
+        self, auth_client, admin_user, company, company_branch_manager
     ):
-        """Documents actual (buggy) behavior: for dashboard users
-        `CompanyBranchManagerSerializer.update` reads `validated_data["company_id"]`,
-        but `company_id` is a read-only field, so it is never present and every
-        dashboard PATCH crashes with an unhandled `KeyError` (HTTP 500)."""
-        with pytest.raises(KeyError, match="company_id"):
-            auth_client(admin_user).patch(
-                company_branch_managers_detail_url(company_branch_manager.id),
-                {"name": "Dashboard Rename"},
-                format="json",
-            )
+        response = auth_client(admin_user).patch(
+            company_branch_managers_detail_url(company_branch_manager.id),
+            {"name": "Dashboard Rename"},
+            format="json",
+        )
 
+        assert response.status_code == status.HTTP_200_OK, response.data
         company_branch_manager.refresh_from_db()
-        assert company_branch_manager.name != "Dashboard Rename"
+        assert company_branch_manager.name == "Dashboard Rename"
+        assert company_branch_manager.company_id == company.id
+
+    def test_update_cannot_change_role_or_company_success(
+        self,
+        auth_client,
+        company_owner,
+        company,
+        other_company,
+        company_branch_manager,
+    ):
+        response = auth_client(company_owner, company_id=company.id).patch(
+            company_branch_managers_detail_url(company_branch_manager.id),
+            {"role": "admin", "company_id": other_company.id},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        company_branch_manager.refresh_from_db()
+        assert company_branch_manager.role == "company_branch_manager"
+        assert company_branch_manager.company_id == company.id
 
     def test_update_other_company_manager_as_branch_manager_success(
         self,

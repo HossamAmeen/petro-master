@@ -3,7 +3,7 @@ from django.db.models.base import transaction
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from rest_framework.views import Response
 
 from apps.accounting.helpers import generate_station_transaction
@@ -16,6 +16,7 @@ from apps.shared.mixins.inject_user_mixins import InjectUserMixin
 from apps.shared.permissions import (
     CustomerSupportReadOnlyPermission,
     DashboardPermission,
+    StationAdminOrDashboardPermission,
     StationOwnerPermission,
 )
 from apps.stations.api.station_serializers.station_branch_serializers import (
@@ -68,6 +69,8 @@ class StationBranchViewSet(InjectUserMixin, viewsets.ModelViewSet):
             permissions = [IsAuthenticated(), StationOwnerPermission()]
         else:
             permissions = super().get_permissions()
+            if self.request.method not in SAFE_METHODS:
+                permissions.append(StationAdminOrDashboardPermission())
         return [*permissions, CustomerSupportReadOnlyPermission()]
 
     def list(self, request, *args, **kwargs):
