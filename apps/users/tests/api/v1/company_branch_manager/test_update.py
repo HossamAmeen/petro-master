@@ -2,7 +2,10 @@ import pytest
 from rest_framework import status
 
 from apps.users.models import CompanyBranchManager
-from apps.users.tests.helpers import company_branch_managers_detail_url
+from apps.users.tests.helpers import (
+    company_branch_managers_detail_url,
+    company_branch_managers_list_url,
+)
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
@@ -113,24 +116,47 @@ class TestCompanyBranchManagerUpdate:
         assert company_branch_manager.role == "company_branch_manager"
         assert company_branch_manager.company_id == company.id
 
-    def test_update_other_company_manager_as_branch_manager_success(
-        self,
-        auth_client,
-        company,
-        company_branch_manager,
-        other_company_branch_manager,
-        other_company,
+    @pytest.mark.parametrize("method", ["get", "patch", "delete"])
+    def test_other_company_manager_as_owner_not_found_fail(
+        self, role_client, other_company_branch_manager, method
     ):
-        """Documents actual (buggy) behavior: `get_queryset` only scopes company
-        owners, so a company branch manager can edit branch managers of any
-        company."""
-        response = auth_client(company_branch_manager, company_id=company.id).patch(
-            company_branch_managers_detail_url(other_company_branch_manager.id),
-            {"name": "Renamed Across Companies"},
+        target = other_company_branch_manager
+        name, password = target.name, target.password
+
+        response = getattr(role_client("company_owner"), method)(
+            company_branch_managers_detail_url(target.id),
+            {"name": "Renamed", "password": "stolen-pass-1"},
             format="json",
         )
 
-        assert response.status_code == status.HTTP_200_OK, response.data
-        other_company_branch_manager.refresh_from_db()
-        assert other_company_branch_manager.name == "Renamed Across Companies"
-        assert other_company_branch_manager.company_id == other_company.id
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        target.refresh_from_db()
+        assert (target.name, target.password) == (name, password)
+
+    @pytest.mark.parametrize("method", ["get", "patch", "delete"])
+    @pytest.mark.parametrize(
+        "target_fixture",
+        ["company_branch_manager", "other_company_branch_manager"],
+    )
+    def test_any_manager_as_branch_manager_forbidden_fail(
+        self, request, role_client, target_fixture, method
+    ):
+        target = request.getfixturevalue(target_fixture)
+        name, password = target.name, target.password
+
+        response = getattr(role_client("company_branch_manager"), method)(
+            company_branch_managers_detail_url(target.id),
+            {"name": "Renamed", "password": "stolen-pass-1"},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        target.refresh_from_db()
+        assert (target.name, target.password) == (name, password)
+
+    def test_list_as_branch_manager_forbidden_fail(self, role_client):
+        response = role_client("company_branch_manager").get(
+            company_branch_managers_list_url()
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
