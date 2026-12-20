@@ -1,6 +1,11 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from apps.shared.constants import COMPANY_ROLES, DASHBOARD_ROLES, STATION_ROLES
+from apps.shared.constants import (
+    COMPANY_ROLES,
+    DASHBOARD_ROLES,
+    STATION_ADMIN_ROLES,
+    STATION_ROLES,
+)
 from apps.users.models import User
 
 
@@ -37,6 +42,17 @@ class StationWorkerPermission(BasePermission):
 class StationPermission(BasePermission):
     def has_permission(self, request, view):
         return request.user.role in STATION_ROLES
+
+
+class StationAdminOrDashboardPermission(BasePermission):
+    """Station owners, station branch managers and dashboard roles. Which
+    branches a station role reaches is left to the view's queryset."""
+
+    def has_permission(self, request, view):
+        return (
+            request.user.role in STATION_ADMIN_ROLES
+            or request.user.role in DASHBOARD_ROLES
+        )
 
 
 class CompanyOrDashboardPermission(BasePermission):

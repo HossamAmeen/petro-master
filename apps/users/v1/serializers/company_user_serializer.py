@@ -2,9 +2,9 @@ from django.contrib.auth.hashers import make_password
 from rest_framework import serializers
 
 from apps.companies.api.v1.serializers.company_serializer import CompanyNameSerializer
-from apps.companies.models.company_models import CompanyBranch
+from apps.companies.models.company_models import Company, CompanyBranch
 from apps.shared.base_exception_class import CustomValidationError
-from apps.shared.constants import DASHBOARD_ROLES
+from apps.shared.constants import COMPANY_ROLES, DASHBOARD_ROLES
 from apps.users.models import CompanyBranchManager, CompanyUser, User
 
 from .user_serializers import SingleUserSerializer
@@ -140,6 +140,7 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
     company_branches = serializers.ListField(
         child=serializers.IntegerField(), required=False
     )
+    company_id = serializers.IntegerField(required=False)
 
     class Meta:
         model = CompanyUser
@@ -153,9 +154,29 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
             "password",
             "company_branches",
         ]
+        # Never taken from the request: a writable role is a way to become admin.
+        read_only_fields = ["role"]
 
-    # the viewset creates with CreateCompanyOwnerSerializer.
-    def create(self, validated_data):  # pragma: no cover
+    def validate(self, attrs):
+        request = self.context["request"]
+        # Company users act on their own company only.
+        if request.user.role in COMPANY_ROLES:
+            attrs.pop("company_id", None)
+            company_id = request.company_id
+        else:
+            company_id = attrs.get("company_id") or getattr(
+                self.instance, "company_id", None
+            )
+            if not Company.objects.filter(id=company_id).exists():
+                raise CustomValidationError("لازم اختيار الشركة")
+        branches = set(attrs.get("company_branches", []))
+        if CompanyBranch.objects.filter(
+            id__in=branches, company_id=company_id
+        ).count() != len(branches):
+            raise CustomValidationError("بعض الفروع غير موجودة في الشركة")
+        return attrs
+
+    def create(self, validated_data):
         validated_data["role"] = User.UserRoles.CompanyBranchManager
         validated_data["email"] = validated_data.get(
             "email", validated_data["phone_number"] + "@petro.com"
@@ -163,10 +184,6 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
         validated_data["password"] = make_password(validated_data["password"])
         if self.context["request"].user.role == User.UserRoles.CompanyOwner:
             validated_data["company_id"] = self.context["request"].company_id
-        elif self.context["request"].user.role in DASHBOARD_ROLES:
-            if "company_id" not in validated_data:
-                raise CustomValidationError("company_id is required")
-            validated_data["company_id"] = validated_data["company_id"]
         company_branches = validated_data.pop("company_branches", None)
         company_user = CompanyUser.objects.create(**validated_data)
         if company_branches:
@@ -186,8 +203,6 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         if self.context["request"].user.role == User.UserRoles.CompanyOwner:
             validated_data["company_id"] = self.context["request"].company_id
-        elif self.context["request"].user.role in DASHBOARD_ROLES:
-            validated_data["company_id"] = validated_data["company_id"]
         if "password" in validated_data:
             validated_data["password"] = make_password(validated_data["password"])
         company_branches = validated_data.pop("company_branches", None)

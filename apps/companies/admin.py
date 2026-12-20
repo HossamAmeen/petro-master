@@ -1063,6 +1063,7 @@ class CarOperationAdmin(admin.ModelAdmin):
         "worker",
         "service",
         "branch_company",
+        "cloned_from",
         "clone_button",
     )
     search_fields = ("code", "car__code", "car__plate_number")
@@ -1077,9 +1078,16 @@ class CarOperationAdmin(admin.ModelAdmin):
         "station_branch",
         "worker",
         "service",
+        ("cloned_from", admin.EmptyFieldListFilter),
     )
 
-    readonly_fields = ("code", "created_by", "updated_by", "created")
+    readonly_fields = (
+        "code",
+        "created_by",
+        "updated_by",
+        "created",
+        "cloned_from",
+    )
     list_per_page = 20
 
     def branch_company(self, obj):

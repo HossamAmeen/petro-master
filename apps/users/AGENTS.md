@@ -66,7 +66,7 @@ All under `/api/v1/users/`:
 | `/customer-support/` | `CustomerSupportViewSet` | Admin |
 | `/finance/` | `FinanceViewSet` | Admin |
 | `/company-owners/` | `CompanyOwnerViewSet` | Dashboard |
-| `/company-branch-managers/` | `CompanyBranchManagerViewSet` | Company or Dashboard |
+| `/company-branch-managers/` | `CompanyBranchManagerViewSet` | Company owner or Dashboard |
 | `/station-owners/` | `StationOwnerViewSet` | Station or Dashboard |
 | `/station-branch-managers/` | `StationBranchManagerViewSet` | Station or Dashboard |
 | `/workers/` | `WorkerViewSet` | Station or Dashboard |
@@ -152,10 +152,10 @@ client = auth_client(user, company_id=co.id)  # With company_id claim
 
 ### What to cover
 - Unauthenticated 401 and wrong-role 403 for every ViewSet
-- Admin-only dashboard users, customer support, finance, and supervisors; dashboard-only company owners; company+dashboard branch managers (owner queryset is company-scoped); station+dashboard station users/workers
+- Admin-only dashboard users, customer support, finance, and supervisors; dashboard-only company owners; company-owner+dashboard branch managers (owner queryset is company-scoped); station+dashboard station users/workers
 - Password hashing, default `{phone}@petro.com` email, search/filters, and worker/manager branch scoping
 - Firebase tokens are current-user scoped; `delete-by-token` must not remove another user's token
-- `CompanyBranchManagerViewSet.create` uses `CreateCompanyOwnerSerializer`, so POST currently persists `company_owner` role — assert that actual behavior
+- `CompanyBranchManagerViewSet` scopes owners to their own company; branch managers get 403 on every action. Create persists the `company_branch_manager` role; `role` is read-only
 
 ## Dependencies
 

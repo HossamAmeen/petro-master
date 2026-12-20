@@ -241,7 +241,14 @@ class CarOperationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CarOperation
-        exclude = ["code", "duration", "created_by", "updated_by"]
+        exclude = [
+            "code",
+            "duration",
+            "created_by",
+            "updated_by",
+            # written only by the admin clone
+            "cloned_from",
+        ]
 
     def validate(self, attrs):
         super().validate(attrs)

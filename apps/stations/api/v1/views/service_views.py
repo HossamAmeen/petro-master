@@ -1,6 +1,10 @@
 from rest_framework import viewsets
+from rest_framework.permissions import SAFE_METHODS
 
-from apps.shared.permissions import CustomerSupportReadOnlyPermission
+from apps.shared.permissions import (
+    CustomerSupportReadOnlyPermission,
+    DashboardPermission,
+)
 from apps.stations.api.v1.serializers import ListServiceSerializer
 from apps.stations.filters import ServiceFilter
 from apps.stations.models.service_models import Service
@@ -13,7 +17,11 @@ class ServiceViewSet(viewsets.ModelViewSet):
     filterset_class = ServiceFilter
 
     def get_permissions(self):
-        return [*super().get_permissions(), CustomerSupportReadOnlyPermission()]
+        permissions = super().get_permissions()
+        # The catalogue is shared by every station: only the platform edits it.
+        if self.request.method not in SAFE_METHODS:
+            permissions.append(DashboardPermission())
+        return [*permissions, CustomerSupportReadOnlyPermission()]
 
     def get_queryset(self):
         if self.request.user.role == User.UserRoles.StationOwner:
