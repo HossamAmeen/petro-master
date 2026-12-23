@@ -4,8 +4,10 @@ import pytest
 from rest_framework import status
 
 from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransaction
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.stations.tests.helpers import (
+    fund_balance_source,
     image_file,
     other_costs,
     other_v2_url,
@@ -14,6 +16,8 @@ from apps.stations.tests.helpers import (
 )
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
+
+HOLDER_SOURCES = [Car.BalanceSource.BRANCH, Car.BalanceSource.COMPANY]
 
 
 class TestStationOtherOperationV2Update:
@@ -109,3 +113,75 @@ class TestStationOtherOperationV2Update:
         assert car.is_blocked_balance_update is False
         assert StationKhaznaTransaction.objects.get().amount == expected["station_cost"]
         assert CompanyKhaznaTransaction.objects.get().amount == expected["company_cost"]
+
+    @pytest.mark.parametrize("balance_source", HOLDER_SOURCES)
+    def test_patch_charges_the_configured_holder_success(
+        self,
+        balance_source,
+        other_operation,
+        other_service,
+        branch_other_service,
+        car,
+        company_branch,
+        branch,
+        company,
+    ):
+        holder = fund_balance_source(
+            car, company_branch, company, balance_source, car_balance="400.00"
+        )
+        untouched = company if holder == company_branch else company_branch
+        set_balance(untouched, "700.00")
+        expected = other_costs("50", company_branch, branch)
+
+        response = self.complete_other(other_operation, other_service, "50")
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        other_operation.refresh_from_db()
+        car.refresh_from_db()
+        holder.refresh_from_db()
+        untouched.refresh_from_db()
+        assert other_operation.status == CarOperation.OperationStatus.COMPLETED
+        assert holder.balance == Decimal("1000.00") - expected["company_cost"]
+        assert car.balance == Decimal("400.00")
+        assert untouched.balance == Decimal("700.00")
+        assert car.is_blocked_balance_update is False
+        company_txn = CompanyKhaznaTransaction.objects.get()
+        assert company_txn.company_branch_id == company_branch.id
+        assert company_txn.amount == expected["company_cost"]
+        assert company_txn.balance_after == holder.balance
+
+    @pytest.mark.parametrize("balance_source", HOLDER_SOURCES)
+    def test_patch_insufficient_holder_balance_fail(
+        self,
+        balance_source,
+        other_operation,
+        other_service,
+        branch_other_service,
+        car,
+        company_branch,
+        company,
+    ):
+        holder = fund_balance_source(
+            car,
+            company_branch,
+            company,
+            balance_source,
+            car_balance="5000.00",
+            holder_balance="50.00",
+        )
+        # company cost = 50 * 1.10 = 55 > 50; the car's own 5000 is ignored
+
+        response = self.complete_other(other_operation, other_service, "50")
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["code"] == "not_enough_balance"
+        other_operation.refresh_from_db()
+        car.refresh_from_db()
+        holder.refresh_from_db()
+        assert other_operation.status == CarOperation.OperationStatus.PENDING
+        assert other_operation.service_id is None
+        assert holder.balance == Decimal("50.00")
+        assert car.balance == Decimal("5000.00")
+        assert car.is_blocked_balance_update is True
+        assert not CompanyKhaznaTransaction.objects.exists()
+        assert not StationKhaznaTransaction.objects.exists()
