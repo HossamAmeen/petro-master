@@ -37,8 +37,16 @@ def gas_url(pk):
     return reverse("station-gas-operations", kwargs={"pk": pk})
 
 
+def gas_v2_url(pk):
+    return reverse("station-gas-operations-v2", kwargs={"pk": pk})
+
+
 def other_url(pk):
     return reverse("station-other-operations", kwargs={"pk": pk})
+
+
+def other_v2_url(pk):
+    return reverse("station-other-operations-v2", kwargs={"pk": pk})
 
 
 def stations_list_url(**params):
