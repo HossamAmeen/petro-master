@@ -19,7 +19,9 @@ from apps.companies.api.v1.filters import CarOperationFilter
 from apps.companies.api.v1.serializers.car_operation_serializer import (
     ListStationCarOperationSerializer,
 )
+from apps.companies.helper import balance_source_value
 from apps.companies.models.company_cash_models import CompanyCashRequest
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.shared.base_exception_class import CustomValidationError
 from apps.shared.mixins.inject_user_mixins import InjectUserMixin
@@ -298,6 +300,16 @@ class StationReportsAPIView(APIView):
                 location=OpenApiParameter.QUERY,
                 description="Filter by time to example time_to=HH:MM:SS",
             ),
+            OpenApiParameter(
+                name="balance_source",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                enum=Car.BalanceSource.values,
+                description=(
+                    "Count only operations paid from this one balance source: "
+                    "car, branch or company. Cash requests are not affected."
+                ),
+            ),
         ],
         responses={
             200: OpenApiResponse(
@@ -353,8 +365,15 @@ class StationReportsAPIView(APIView):
             station_branch_filter &= Q(modified__time__lte=time_to)
             cash_request_filter &= Q(modified__time__lte=time_to)
 
+        operation_filter = station_branch_filter
+        balance_source = balance_source_value(
+            request.query_params.get("balance_source")
+        )
+        if balance_source:
+            operation_filter &= Q(balance_source=balance_source)
+
         operations = (
-            CarOperation.objects.filter(station_branch_filter)
+            CarOperation.objects.filter(operation_filter)
             .select_related("service")
             .values("service")
             .annotate(

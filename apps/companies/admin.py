@@ -1063,6 +1063,7 @@ class CarOperationAdmin(admin.ModelAdmin):
         "worker",
         "service",
         "branch_company",
+        "balance_source",
         "cloned_from",
         "clone_button",
     )
@@ -1078,6 +1079,7 @@ class CarOperationAdmin(admin.ModelAdmin):
         "station_branch",
         "worker",
         "service",
+        "balance_source",
         ("cloned_from", admin.EmptyFieldListFilter),
     )
 
@@ -1086,6 +1088,7 @@ class CarOperationAdmin(admin.ModelAdmin):
         "created_by",
         "updated_by",
         "created",
+        "balance_source",
         "cloned_from",
     )
     list_per_page = 20
@@ -1201,6 +1204,7 @@ class MonthlyInventoryAdmin(CarOperationAdmin):
         "service",
         "car",
         "branch_company",
+        "balance_source",
     )
     list_filter = (
         CreatedDateRangeFilter,
@@ -1209,6 +1213,7 @@ class MonthlyInventoryAdmin(CarOperationAdmin):
         STATION_PARENT_FILTER,
         ("station_branch", StationBranchByStationListFilter),
         "service",
+        "balance_source",
     )
     # skips the extra unfiltered COUNT(*) over the whole operations table
     show_full_result_count = False

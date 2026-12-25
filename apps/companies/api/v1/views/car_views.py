@@ -406,7 +406,7 @@ class VerifyDriverView(APIView):
             ) + car_service.cost
             if car.available_balance < liter_cost:
                 raise CustomValidationError(
-                    message="السيارة لا تمتلك كافٍ من المال",
+                    message=car.not_enough_balance_message,
                     code="not_enough_balance",
                     errors=[],
                     status_code=status.HTTP_404_NOT_FOUND,

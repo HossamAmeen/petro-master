@@ -197,22 +197,33 @@ class TestOtherServices:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert fresh_balance(self.car) == Decimal("1000.00")
 
-    def test_not_enough_balance_leaves_the_visit_open_fail(self):
-        # Given an open visit on a barely funded car
-        self.fund(amount="10.00")
+    @pytest.mark.parametrize(
+        ("balance_source", "message"),
+        [
+            (Car.BalanceSource.CAR, "رصيد السيارة غير كافٍ"),
+            (Car.BalanceSource.BRANCH, "رصيد الفرع غير كافٍ"),
+            (Car.BalanceSource.COMPANY, "رصيد الشركة غير كافٍ"),
+        ],
+    )
+    def test_not_enough_balance_leaves_the_visit_open_fail(
+        self, balance_source, message
+    ):
+        # Given an open visit on a car whose balance holder is barely funded
+        holder = self.fund(balance_source, "10.00")
         operation_id = verify(self.worker, self.driver, self.car, "other").data[
             "operation_id"
         ]
 
-        # When the worker completes it for more than the car can pay
+        # When the worker completes it for more than the holder can pay
         response = self.complete(operation_id)
 
         # Then it is rejected and the visit stays open, car still locked
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data["code"] == "not_enough_balance"
+        assert response.data["message"]["error"] == message
         operation = CarOperation.objects.get(id=operation_id)
         assert operation.status == CarOperation.OperationStatus.PENDING
         self.car.refresh_from_db()
         assert self.car.is_blocked_balance_update is True
-        assert fresh_balance(self.car) == Decimal("10.00")
+        assert fresh_balance(holder) == Decimal("10.00")
         assert not StationKhaznaTransaction.objects.exists()

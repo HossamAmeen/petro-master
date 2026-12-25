@@ -51,6 +51,25 @@ class TestStationOtherOperationUpdate:
             format="multipart",
         )
 
+    def test_complete_ignores_sent_balance_source_success(
+        self, other_operation, other_service, branch_other_service
+    ):
+        response = self.client.patch(
+            other_url(other_operation.id),
+            {
+                "service": other_service.id,
+                "cost": "50",
+                "car_image": image_file("car.png"),
+                "balance_source": Car.BalanceSource.BRANCH,
+            },
+            format="multipart",
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        other_operation.refresh_from_db()
+        assert other_operation.status == CarOperation.OperationStatus.COMPLETED
+        assert other_operation.balance_source == Car.BalanceSource.CAR
+
     def test_patch_without_authentication_fail(
         self, api_client, other_operation, other_service
     ):
@@ -474,6 +493,8 @@ class TestStationOtherOperationUpdate:
         assert car.balance == Decimal("0.00")
         assert car.is_blocked_balance_update is False
         assert holder.balance == Decimal("1000.00") - expected["company_cost"]
+        # created while the car paid itself, charged to the holder
+        assert other_operation.balance_source == balance_source
 
     @pytest.mark.parametrize(
         "balance_source",

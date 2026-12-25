@@ -23,11 +23,12 @@ from apps.companies.api.v1.serializers.car_operation_serializer import (
     UpdateCarOperationSerializer,
 )
 from apps.companies.helper import (
+    balance_source_value,
     export_car_operations,
     export_path,
     get_car_operations_data,
 )
-from apps.companies.models.company_models import CompanyBranch
+from apps.companies.models.company_models import Car, CompanyBranch
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.shared.base_exception_class import CustomValidationError
@@ -140,6 +141,13 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
                 location=OpenApiParameter.QUERY,
                 description="Filter operations to this date (YYYY-MM-DD)",
             ),
+            OpenApiParameter(
+                name="balance_source",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                enum=Car.BalanceSource.values,
+                description="Filter by the one balance that paid: car, branch or company",
+            ),
         ],
         responses={
             200: OpenApiResponse(
@@ -177,10 +185,14 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
             )
         branches = branches.values_list("id", flat=True)
         branches = set(branches)
+        balance_source = balance_source_value(
+            request.query_params.get("balance_source")
+        )
         queryset = get_car_operations_data(
             company_id=request.company_id,
             branches=branches,
             car=request.query_params.get("car"),
+            balance_source=balance_source,
             date_from=date_from,
             date_to=date_to,
         )
@@ -201,6 +213,7 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
             company_id=request.company_id,
             branches=branches,
             car=request.query_params.get("car"),
+            balance_source=balance_source,
             date_from=date_from,
             date_to=date_to,
         )
@@ -224,6 +237,7 @@ class CarOperationViewSet(InjectUserMixin, viewsets.ModelViewSet):
                 "download_url": download_url,
                 "query_param": {
                     "car": request.query_params.get("car"),
+                    "balance_source": balance_source,
                     "date_from": date_from,
                     "date_to": date_to,
                 },

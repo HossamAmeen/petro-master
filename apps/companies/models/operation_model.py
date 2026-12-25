@@ -49,6 +49,12 @@ class CarOperation(AbstractBaseModel):
     motor_image = models.ImageField(upload_to="motor_images/", null=True, blank=True)
     fuel_image = models.ImageField(upload_to="fuel_images/", null=True, blank=True)
     car_image = models.ImageField(upload_to="car_images/", null=True, blank=True)
+    balance_source = models.CharField(
+        max_length=10,
+        choices=Car.BalanceSource.choices,
+        default=Car.BalanceSource.CAR,
+        help_text="من أين خصم رصيد العملية: السيارة أو الفرع أو الشركة، مأخوذ من السيارة",
+    )
 
     car = models.ForeignKey(Car, on_delete=models.PROTECT, related_name="operations")
     driver = models.ForeignKey(
@@ -90,9 +96,19 @@ class CarOperation(AbstractBaseModel):
             )
         super().delete(*args, **kwargs)
 
+    def charged_from(self, car):
+        """Record the balance source of ``car``, the car that pays this operation."""
+        self.balance_source = car.balance_source
+        type(self).objects.filter(pk=self.pk).update(balance_source=car.balance_source)
+
     def save(self, *args, **kwargs):
         if not self.code:
             self.code = generate_unique_code(self.__class__)
+        if self._state.adding and self.car_id:
+            # record which balance pays for this operation, as the car says now
+            self.balance_source = Car.objects.values_list(
+                "balance_source", flat=True
+            ).get(pk=self.car_id)
         super().save(*args, **kwargs)
 
 

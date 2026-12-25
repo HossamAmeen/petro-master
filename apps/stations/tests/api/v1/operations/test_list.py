@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 from rest_framework import status
 
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.stations.tests.helpers import operations_url, returned_ids, set_balance
 
@@ -128,6 +129,49 @@ class TestStationOperations:
         ids = returned_ids(response)
         assert done.id in ids
         assert gas_operation.id not in ids
+
+    def test_operations_expose_balance_source_success(
+        self, auth_client, station_owner, station, gas_operation
+    ):
+        CarOperation.objects.filter(pk=gas_operation.pk).update(
+            balance_source=Car.BalanceSource.BRANCH
+        )
+
+        response = auth_client(station_owner, station_id=station.id).get(
+            operations_url(no_paginate="true")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        row = next(
+            item for item in response.data["results"] if item["id"] == gas_operation.id
+        )
+        assert row["balance_source"] == Car.BalanceSource.BRANCH
+
+    def test_operations_filter_by_balance_source_success(
+        self, auth_client, station_owner, station, gas_operation, car_operation_factory
+    ):
+        by_company = car_operation_factory()
+        CarOperation.objects.filter(pk=by_company.pk).update(
+            balance_source=Car.BalanceSource.COMPANY
+        )
+
+        response = auth_client(station_owner, station_id=station.id).get(
+            operations_url(balance_source="company", no_paginate="true")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        ids = returned_ids(response)
+        assert by_company.id in ids
+        assert gas_operation.id not in ids
+
+    def test_operations_filter_by_several_balance_sources_fail(
+        self, auth_client, station_owner, station, gas_operation
+    ):
+        response = auth_client(station_owner, station_id=station.id).get(
+            operations_url(balance_source="car,company", no_paginate="true")
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_operations_search_by_driver_name_success(
         self,

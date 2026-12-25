@@ -186,6 +186,15 @@ class Car(AbstractBaseModel):
         """Balance this car can actually spend, wherever it is held."""
         return self.balance_holder.balance
 
+    @property
+    def not_enough_balance_message(self):
+        """Error text naming the balance that is too low to pay for this car."""
+        return {
+            self.BalanceSource.CAR: "رصيد السيارة غير كافٍ",
+            self.BalanceSource.BRANCH: "رصيد الفرع غير كافٍ",
+            self.BalanceSource.COMPANY: "رصيد الشركة غير كافٍ",
+        }[self.balance_source]
+
     def deduct_balance(self, amount):
         """Subtract ``amount`` from the balance funding this car and persist it.
 
