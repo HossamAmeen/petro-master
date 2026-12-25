@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 class StationGasOperationAPIView(APIView):
     permission_classes = [IsAuthenticated, CustomerSupportReadOnlyPermission]
+    # Longest time allowed between `start_time` and `amount`; None for no limit.
+    max_fueling_time = timedelta(seconds=60)
 
     @extend_schema(
         request=updateStationGasCarOperationSerializer,
@@ -80,7 +82,10 @@ class StationGasOperationAPIView(APIView):
                         message="يجب تحديد الوقت البدء", code="not_found"
                     )
                 end_time = timezone.localtime()
-                if end_time > car_opertion.start_time + timedelta(seconds=60):
+                if (
+                    self.max_fueling_time is not None
+                    and end_time > car_opertion.start_time + self.max_fueling_time
+                ):
                     raise CustomValidationError(
                         message="الوقت الانتهاء يجب ان يكون اقل من 60 ثانية",
                         code="not_found",

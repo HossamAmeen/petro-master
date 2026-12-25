@@ -15,7 +15,7 @@ Django 4.2 + DRF API for a petroleum fleet platform. Money moves between compani
 | `tests/features/` | End-to-end business scenarios |
 | `templates/`, `deploy/`, `docker/`, `scripts/` | Admin templates, systemd/ops scripts, Docker stacks, backup and Drive-token scripts |
 
-URL prefixes (`config/urls.py`): `/admin/`, `/api/v1/{auth,users,companies,stations,accounting,notifications,geo,configrations}/`, schema at `/api/schema/` (`swagger-ui/`, `redoc/`) and `/swagger/`.
+URL prefixes (`config/urls.py`): `/admin/`, `/api/v1/{auth,users,companies,stations,accounting,notifications,geo,configrations}/`, `/api/v2/stations/` (gas and other operations only), schema at `/api/schema/` (`swagger-ui/`, `redoc/`) and `/swagger/`.
 
 ## Runtime and settings
 
@@ -74,7 +74,7 @@ URL prefixes (`config/urls.py`): `/admin/`, `/api/v1/{auth,users,companies,stati
 
 - Tests target the versioned `/api/v1/` endpoints and use DRF's `APIClient`.
 - Set `company_id` or `station_id` JWT claims through the shared `auth_client` fixture for scoped endpoints. `auth_client(user, ...)` returns a fresh authenticated client per call; `api_client` is always the unauthenticated one, so a class can build `self.client` in `setup` and still assert 401s with `api_client`.
-- Shared test helpers: `set_balance` in `apps/companies/tests/helpers.py`, car URL builders in `apps/companies/tests/api/v1/car/helpers.py`, and station helpers (`worker_client`, `gas_url`, `other_url`, `fund_balance_source`, cost helpers) in `apps/stations/tests/helpers.py`. Import them instead of redefining them per module.
+- Shared test helpers: `set_balance` in `apps/companies/tests/helpers.py`, car URL builders in `apps/companies/tests/api/v1/car/helpers.py`, and station helpers (`worker_client`, `gas_url`, `gas_v2_url`, `other_url`, `other_v2_url`, `fund_balance_source`, cost helpers) in `apps/stations/tests/helpers.py`. Import them instead of redefining them per module.
 - Auth API tests live in `apps/auth/tests/`, with one module per endpoint (`test_company_login.py`, `test_station_login.py`, `test_dashboard_login.py`, `test_profile.py`, `test_password_reset_request.py`, `test_password_reset_confirm.py`, `test_token_refresh.py`) plus `test_tasks.py` and `test_utils.py` for SendGrid. Wrap tests in a `Test*` class; method names end in `_success` or `_fail`.
 - Reuse `company_owner`, `company_branch_manager`, `station_owner`, `branch_manager`, `station_worker`, and dashboard user fixtures. Hash passwords with `set_login_password` before login assertions — most user fixtures store a raw password string.
 - Company login is owner/branch-manager only and embeds `company_id` plus all company branch IDs. Station login is owner/manager/worker and embeds `station_id` (workers via `worker.station_branch.station_id`). Dashboard login is admin/finance/customer_support only. Wrong-role, inactive, and unknown-identifier attempts return 401 `invalid_credentials`.
@@ -318,7 +318,9 @@ The `stations` app (`apps/stations`) manages gas station networks, their physica
 - **`StationBranchViewSet`** (`station_branch_views.py`): Manages branches with custom actions to assign managers (`/assign-managers`), assign services (`/assign-services`, `/add-service`, `/delete-service`, plus `GET /services` and `/available-services`), and perform internal balance transfers between a Station and a Branch (`/update-balance`).
 - **`StationGasOperationAPIView` & `StationOtherOperationAPIView`** (`car_operations_views.py`): Core endpoints used by Station Workers to process and finalize operations.
   - **`StationGasOperationAPIView`**: Handles fuel operations. Validates amounts against car limits, calculates company vs station costs, charges the car's `balance_source` holder and the station branch, records internal transactions, and triggers system notifications.
+  - **`StationGasOperationV2APIView`** (`apps/stations/api/v2/views.py`, `/api/v2/stations/gas-operations/{id}/`): the same flow with no 60-second limit (`max_fueling_time = None`); `start_time` is still required. Tests: `apps/stations/tests/api/v2/gas_operation/`.
   - **`StationOtherOperationAPIView`**: Similar flow but tailored for non-fuel services (like washing), utilizing branch-specific `other_service_fees`.
+  - **`StationOtherOperationV2APIView`** (`apps/stations/api/v2/views.py`, `/api/v2/stations/other-operations/{id}/`): the v1 other-service flow unchanged, served under v2 so clients can use one prefix for both operation types. Tests: `apps/stations/tests/api/v2/other_operation/`.
 
 ### Testing (`apps/stations/tests/`)
 - Tests live in `apps/stations/tests/api/v1/` with one package per area: `station`, `station_branch`, `service`, `home`, `operations`, `reports`, `gas_operation`, `other_operation`. Wrap tests in a `Test*` class; method names end in `_success` or `_fail`.
