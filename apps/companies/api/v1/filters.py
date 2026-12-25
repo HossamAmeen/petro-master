@@ -35,6 +35,10 @@ class CarOperationFilter(django_filters.FilterSet):
     station = django_filters.NumberFilter(
         field_name="station_branch__station",
     )
+    balance_source = django_filters.ChoiceFilter(
+        choices=Car.BalanceSource.choices,
+        help_text="Filter by the one balance that paid: car, branch or company",
+    )
 
     def filter_by_status(self, queryset, name, value):
         status_values = value.split(",")
@@ -52,6 +56,7 @@ class CarOperationFilter(django_filters.FilterSet):
             "start_date",
             "end_date",
             "status",
+            "balance_source",
         ]
 
 

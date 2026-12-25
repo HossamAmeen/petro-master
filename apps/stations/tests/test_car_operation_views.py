@@ -199,24 +199,28 @@ class TestStationGasOperationAPIView:
         mock_station_tx.assert_called_once()
         mock_comp_tx.assert_called_once()
 
-    def test_patch_gas_operation_timeout_fails(self, setup_data, auth_client):
+    def test_patch_gas_operation_after_sixty_seconds_success(
+        self, setup_data, auth_client
+    ):
         worker = setup_data
         client = auth_client(worker, station_id=self.station.id)
         url = reverse("station-gas-operations", kwargs={"pk": self.operation.pk})
 
         self.operation.status = CarOperation.OperationStatus.IN_PROGRESS
+        self.operation.car_meter = 1100
         self.operation.start_time = timezone.localtime()
         self.operation.save()
 
         data = {"amount": 10, "fuel_image": self.mock_image}
 
-        # Mock time to be > 60 seconds
+        # There is no time limit: more than 60 seconds is accepted
         now = self.operation.start_time + timedelta(seconds=61)
         with patch("django.utils.timezone.localtime", return_value=now):
             response = client.patch(url, data, format="multipart")
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "الوقت الانتهاء يجب ان يكون اقل من 60 ثانية" in response.data["message"]
+        assert response.status_code == status.HTTP_200_OK, response.data
+        self.operation.refresh_from_db()
+        assert self.operation.status == CarOperation.OperationStatus.COMPLETED
 
     def test_patch_gas_operation_insufficient_balance_fails(
         self, setup_data, auth_client

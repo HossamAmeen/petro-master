@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework import status
 
 from apps.companies.models.company_cash_models import CompanyCashRequest
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.stations.tests.helpers import reports_url
 
@@ -275,3 +276,60 @@ class TestStationReports:
         assert row["service"] == gas_operation.service_id
         assert Decimal(str(row["total_balance"])) == Decimal("25.00")
         assert row["count"] == 2
+
+    def test_reports_balance_source_filter_success(
+        self,
+        auth_client,
+        station_owner,
+        station,
+        branch,
+        gas_operation,
+        car_operation_factory,
+        cash_request_factory,
+        company,
+        driver,
+        station_worker,
+    ):
+        gas_operation.station_cost = Decimal("10.00")
+        gas_operation.save(update_fields=["station_cost"])
+        from_branch = car_operation_factory(station_cost=Decimal("20.00"))
+        from_company = car_operation_factory(station_cost=Decimal("40.00"))
+        CarOperation.objects.filter(id=from_branch.id).update(
+            balance_source=Car.BalanceSource.BRANCH
+        )
+        CarOperation.objects.filter(id=from_company.id).update(
+            balance_source=Car.BalanceSource.COMPANY
+        )
+        cash_request_factory(
+            company=company,
+            driver=driver,
+            station=station,
+            station_branch=branch,
+            status=CompanyCashRequest.Status.APPROVED,
+            amount=Decimal("75.00"),
+            approved_by=station_worker,
+        )
+        client = auth_client(station_owner, station_id=station.id)
+
+        expected = {"car": "10.00", "branch": "20.00", "company": "40.00"}
+        for source, total in expected.items():
+            response = client.get(reports_url(balance_source=source))
+
+            assert response.status_code == status.HTTP_200_OK
+            (row,) = response.data["operations"]
+            assert Decimal(str(row["total_balance"])) == Decimal(total)
+            assert row["count"] == 1
+            assert Decimal(str(response.data["cash_request_balance"])) == Decimal(
+                "75.00"
+            )
+
+    @pytest.mark.parametrize("balance_source", ["wallet", "car,company"])
+    def test_reports_invalid_balance_source_fail(
+        self, balance_source, auth_client, station_owner, station, gas_operation
+    ):
+        response = auth_client(station_owner, station_id=station.id).get(
+            reports_url(balance_source=balance_source)
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["message"] == "مصدر الرصيد غير صحيح"

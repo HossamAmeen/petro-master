@@ -2,8 +2,10 @@ from decimal import Decimal
 
 import pytest
 from django.contrib import admin
+from django.urls import reverse
 
 from apps.companies.models.company_models import Car, CompanyBranch
+from apps.companies.models.operation_model import CarOperation, MonthlyInventory
 from apps.companies.tests.helpers import set_balance
 
 pytestmark = pytest.mark.django_db
@@ -199,3 +201,76 @@ def test_car_admin_exposes_balance_source():
     assert "balance_source" in admin_instance.list_display
     assert "balance_source" in admin_instance.list_filter
     assert "balance_source" not in admin_instance.readonly_fields
+
+
+class TestCarOperationBalanceSource:
+    @pytest.mark.parametrize("balance_source", Car.BalanceSource.values)
+    def test_operation_takes_balance_source_from_car_success(
+        self, balance_source, company_car, car_operation_factory
+    ):
+        company_car.balance_source = balance_source
+        company_car.save(update_fields=["balance_source"])
+
+        operation = car_operation_factory()
+
+        operation.refresh_from_db()
+        assert operation.balance_source == balance_source
+
+    def test_operation_overrides_a_given_balance_source_on_create_success(
+        self, company_car, car_operation_factory
+    ):
+        operation = car_operation_factory(balance_source=Car.BalanceSource.COMPANY)
+
+        operation.refresh_from_db()
+        assert operation.balance_source == Car.BalanceSource.CAR
+
+    def test_operation_keeps_balance_source_after_car_changes_success(
+        self, company_car, car_operation_factory
+    ):
+        operation = car_operation_factory()
+        company_car.balance_source = Car.BalanceSource.BRANCH
+        company_car.save(update_fields=["balance_source"])
+
+        operation.amount = Decimal("20.00")
+        operation.save()
+
+        operation.refresh_from_db()
+        assert operation.balance_source == Car.BalanceSource.CAR
+
+
+def test_car_operation_admin_shows_balance_source_read_only():
+    admin_instance = admin.site._registry[CarOperation]
+
+    assert "balance_source" in admin_instance.list_display
+    assert "balance_source" in admin_instance.list_filter
+    assert "balance_source" in admin_instance.readonly_fields
+
+
+class TestMonthlyInventoryBalanceSourceFilter:
+    url = "admin:companies_monthlyinventory_changelist"
+
+    def test_monthly_inventory_admin_exposes_balance_source(self):
+        admin_instance = admin.site._registry[MonthlyInventory]
+
+        assert "balance_source" in admin_instance.list_display
+        assert "balance_source" in admin_instance.list_filter
+
+    def test_filter_limits_rows_and_totals_success(
+        self, client, admin_user, car_operation_factory
+    ):
+        by_car = car_operation_factory(amount=Decimal("10.00"))
+        by_branch = car_operation_factory(amount=Decimal("25.00"))
+        CarOperation.objects.filter(pk=by_branch.pk).update(
+            balance_source=Car.BalanceSource.BRANCH
+        )
+        client.force_login(admin_user)
+
+        response = client.get(
+            reverse(self.url), {"balance_source__exact": Car.BalanceSource.BRANCH}
+        )
+
+        assert response.status_code == 200
+        shown = {row.pk for row in response.context["cl"].result_list}
+        assert shown == {by_branch.pk}
+        assert by_car.pk not in shown
+        assert response.context["sum_amount"] == Decimal("25.00")

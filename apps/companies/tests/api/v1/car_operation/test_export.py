@@ -4,8 +4,10 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from django.conf import settings
+from openpyxl import load_workbook
 from rest_framework import status
 
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.companies.tests.api.v1.car_operation.helpers import (
     operation_download_url,
@@ -80,6 +82,7 @@ class TestCarOperationExport:
         )
         assert response.data["query_param"] == {
             "car": None,
+            "balance_source": None,
             "date_from": DATE_RANGE["date_from"],
             "date_to": DATE_RANGE["date_to"],
         }
@@ -153,6 +156,129 @@ class TestCarOperationExport:
 
         assert response.status_code == status.HTTP_200_OK, response.data
         assert response.data["query_param"]["car"] == str(matching.car_id)
+
+    def exported_car_labels(self, user, response):
+        filename = parse_qs(urlparse(response.data["download_url"]).query)["file"][0]
+        workbook = load_workbook(
+            os.path.join(settings.MEDIA_ROOT, "excel_exports", str(user.id), filename)
+        )
+        # each car section starts with a row ending in "العربية"
+        return {
+            row[5]
+            for row in workbook.active.iter_rows(values_only=True)
+            if row[-1] == "العربية"
+        }
+
+    def operation_paid_by(self, car_operation_factory, car, driver, balance_source):
+        operation = car_operation_factory(
+            status=CarOperation.OperationStatus.COMPLETED, car=car, driver=driver
+        )
+        CarOperation.objects.filter(pk=operation.pk).update(
+            balance_source=balance_source
+        )
+        return operation
+
+    @pytest.mark.parametrize("balance_source", Car.BalanceSource.values)
+    def test_export_filter_by_balance_source_success(
+        self,
+        balance_source,
+        auth_client,
+        company_owner,
+        company,
+        car_factory,
+        driver_factory,
+        car_operation_factory,
+        export_media_root,
+    ):
+        cars = {}
+        for source in Car.BalanceSource.values:
+            car = car_factory()
+            self.operation_paid_by(car_operation_factory, car, driver_factory(), source)
+            cars[source] = car
+
+        response = auth_client(company_owner, company_id=company.id).get(
+            operation_export_url(),
+            {**DATE_RANGE, "balance_source": balance_source},
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.data["query_param"]["balance_source"] == balance_source
+        assert self.exported_car_labels(company_owner, response) == {
+            str(cars[balance_source])
+        }
+
+    def test_export_filter_by_balance_source_keeps_only_matching_rows_success(
+        self,
+        auth_client,
+        company_owner,
+        company,
+        company_car,
+        company_driver,
+        car_operation_factory,
+        export_media_root,
+    ):
+        self.operation_paid_by(
+            car_operation_factory, company_car, company_driver, "car"
+        )
+        branch_paid = self.operation_paid_by(
+            car_operation_factory, company_car, company_driver, "branch"
+        )
+
+        response = auth_client(company_owner, company_id=company.id).get(
+            operation_export_url(), {**DATE_RANGE, "balance_source": "branch"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        filename = parse_qs(urlparse(response.data["download_url"]).query)["file"][0]
+        rows = list(
+            load_workbook(
+                os.path.join(
+                    settings.MEDIA_ROOT,
+                    "excel_exports",
+                    str(company_owner.id),
+                    filename,
+                )
+            ).active.iter_rows(values_only=True)
+        )
+        # car row, header, one operation, total
+        assert len(rows) == 4
+        assert rows[-1][0] == f"{branch_paid.company_cost} جنيه"
+
+    def test_export_filter_by_balance_source_without_matches_fail(
+        self,
+        auth_client,
+        company_owner,
+        company,
+        car_operation_factory,
+        export_media_root,
+    ):
+        car_operation_factory(status=CarOperation.OperationStatus.COMPLETED)
+
+        response = auth_client(company_owner, company_id=company.id).get(
+            operation_export_url(), {**DATE_RANGE, "balance_source": "company"}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "لا توجد بيانات للاستخراج" in response.data["message"]
+
+    @pytest.mark.parametrize("balance_source", ["khazna", "car,company"])
+    def test_export_invalid_balance_source_fail(
+        self,
+        balance_source,
+        auth_client,
+        company_owner,
+        company,
+        car_operation_factory,
+        export_media_root,
+    ):
+        car_operation_factory(status=CarOperation.OperationStatus.COMPLETED)
+
+        response = auth_client(company_owner, company_id=company.id).get(
+            operation_export_url(), {**DATE_RANGE, "balance_source": balance_source}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["message"] == "مصدر الرصيد غير صحيح"
 
     def test_export_invalid_date_from_fail(
         self, auth_client, company_owner, company, car_operation_factory

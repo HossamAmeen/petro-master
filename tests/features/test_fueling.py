@@ -282,6 +282,14 @@ class TestFueling:
         # Then it is rejected for insufficient balance
         assert response.status_code == status.HTTP_404_NOT_FOUND
         assert response.data["code"] == "not_enough_balance"
+        assert (
+            response.data["message"]
+            == {
+                Car.BalanceSource.CAR: "رصيد السيارة غير كافٍ",
+                Car.BalanceSource.BRANCH: "رصيد الفرع غير كافٍ",
+                Car.BalanceSource.COMPANY: "رصيد الشركة غير كافٍ",
+            }[balance_source]
+        )
         assert not CarOperation.objects.exists()
 
     def test_verify_past_the_daily_fueling_limit_fail(self):
@@ -321,7 +329,7 @@ class TestFueling:
         assert fresh_balance(self.car) == Decimal(holder_balance)
         assert fresh_balance(self.station_branch) == Decimal("500.00")
 
-    def test_pump_after_the_60_second_window_fail(self):
+    def test_pump_more_than_60_seconds_after_start_success(self):
         # Given a started operation whose start time is over a minute ago
         self.fund(Car.BalanceSource.CAR)
         operation_id = start_fueling(self.worker, self.driver, self.car, meter="10100")
@@ -330,13 +338,15 @@ class TestFueling:
             start_time=F("start_time") - timedelta(seconds=61)
         )
 
-        # When the worker pumps after the 60-second window
+        # When the worker pumps after more than 60 seconds
         response = pump(self.worker, operation_id, "20")
 
-        # Then it is rejected and nothing is charged
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert fresh_balance(self.car) == Decimal("1000.00")
-        assert not CompanyKhaznaTransaction.objects.exists()
+        # Then it completes and is charged: there is no time limit
+        assert response.status_code == status.HTTP_200_OK, response.data
+        operation = CarOperation.objects.get(id=operation_id)
+        assert operation.status == CarOperation.OperationStatus.COMPLETED
+        assert fresh_balance(self.car) == Decimal("780.00")
+        assert CompanyKhaznaTransaction.objects.count() == 1
 
     def test_meter_below_the_last_reading_fail(self):
         # Given a started operation on a car with a higher last meter

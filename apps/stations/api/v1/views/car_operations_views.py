@@ -1,6 +1,5 @@
 import logging
 import math
-from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -35,7 +34,7 @@ logger = logging.getLogger(__name__)
 class StationGasOperationAPIView(APIView):
     permission_classes = [IsAuthenticated, CustomerSupportReadOnlyPermission]
     # Longest time allowed between `start_time` and `amount`; None for no limit.
-    max_fueling_time = timedelta(seconds=60)
+    max_fueling_time = None
 
     @extend_schema(
         request=updateStationGasCarOperationSerializer,
@@ -158,6 +157,7 @@ class StationGasOperationAPIView(APIView):
                     ]
                 )
                 car.deduct_balance(company_cost)
+                car_opertion.charged_from(car)
 
                 company_id = car.branch.company_id
                 notification_users = list(
@@ -340,7 +340,7 @@ class StationOtherOperationAPIView(APIView):
             ) + serializer.validated_data["cost"]
             if car.available_balance < company_cost:
                 raise CustomValidationError(
-                    {"error": "السيارة لا تمتلك كافٍ من المال"},
+                    {"error": car.not_enough_balance_message},
                     code="not_enough_balance",
                     errors=[],
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -348,6 +348,7 @@ class StationOtherOperationAPIView(APIView):
             car.is_blocked_balance_update = False
             car.save(update_fields=["is_blocked_balance_update"])
             car.deduct_balance(company_cost)
+            car_operation.charged_from(car)
 
             station_cost = serializer.validated_data["cost"] - (
                 serializer.validated_data["cost"]

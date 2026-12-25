@@ -137,6 +137,7 @@ def assert_operation_payload(data, operation, user=None, *, include_profits=None
     assert _as_decimal(data["fuel_consumption_rate"]) == _as_decimal(
         operation.fuel_consumption_rate
     )
+    assert data["balance_source"] == operation.balance_source
     assert data["service_category"] == expected_service_category(operation)
     if include_profits:
         assert _as_decimal(data["profits"]) == _as_decimal(operation.profits)

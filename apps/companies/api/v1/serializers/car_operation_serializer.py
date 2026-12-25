@@ -68,6 +68,7 @@ class ListCarOperationSerializer(serializers.ModelSerializer):
             "motor_image",
             "fuel_image",
             "fuel_consumption_rate",
+            "balance_source",
             "service_category",
             "created_by",
             "updated_by",
@@ -115,6 +116,7 @@ class ListCompanyCarOperationSerializer(ListCarOperationSerializer):
             "motor_image",
             "fuel_image",
             "fuel_consumption_rate",
+            "balance_source",
             "service_category",
         ]
 
@@ -187,7 +189,10 @@ class ListStationCarOperationSerializer(serializers.ModelSerializer):
             "company_name",
             "motor_image",
             "fuel_image",
+            "balance_source",
         ]
+        # taken from the car, never from the request
+        read_only_fields = ["balance_source"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -249,6 +254,8 @@ class CarOperationSerializer(serializers.ModelSerializer):
             # written only by the admin clone
             "cloned_from",
         ]
+        # taken from the car when the operation is saved
+        read_only_fields = ["balance_source"]
 
     def validate(self, attrs):
         super().validate(attrs)

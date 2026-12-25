@@ -48,7 +48,7 @@ class TestPublicPages:
         # Then writes are not allowed
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
-    def test_station_branches_list_defaults_to_available_success(
+    def test_station_branches_list_shows_only_available_success(
         self, admin_user, branch, other_station_branch
     ):
         # Given one available and one unavailable station branch
@@ -56,15 +56,16 @@ class TestPublicPages:
             is_available=False
         )
 
-        # When an anonymous visitor lists branches
+        # When an anonymous visitor lists branches, also asking for hidden ones
         default = self.client.get(branches_list_url())
-        including_hidden = self.client.get(branches_list_url(is_available="false"))
+        asking_for_hidden = self.client.get(branches_list_url(is_available="false"))
 
-        # Then the branch list is public and not filtered by is_available
+        # Then the branch list is public and always hides unavailable branches:
+        # unlike stations, is_available is not a query override for branches
         assert default.status_code == status.HTTP_200_OK
-        # both branches are listed: the branch list is not filtered by is_available
-        assert {branch.id, other_station_branch.id} <= ids(default)
-        assert other_station_branch.id in ids(including_hidden)
+        assert branch.id in ids(default)
+        assert other_station_branch.id not in ids(default)
+        assert other_station_branch.id not in ids(asking_for_hidden)
 
     def test_stations_list_hides_unavailable_by_default_success(
         self, station, other_station

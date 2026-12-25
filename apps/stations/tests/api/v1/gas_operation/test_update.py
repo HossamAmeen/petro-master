@@ -53,6 +53,24 @@ class TestStationGasOperationUpdate:
             format="multipart",
         )
 
+    def test_complete_ignores_sent_balance_source_success(self, gas_operation):
+        prepare_gas_for_amount(gas_operation)
+
+        response = self.client.patch(
+            gas_url(gas_operation.id),
+            {
+                "amount": "10",
+                "fuel_image": image_file("fuel.png"),
+                "balance_source": Car.BalanceSource.COMPANY,
+            },
+            format="multipart",
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        gas_operation.refresh_from_db()
+        assert gas_operation.status == CarOperation.OperationStatus.COMPLETED
+        assert gas_operation.balance_source == Car.BalanceSource.CAR
+
     def test_patch_without_authentication_fail(self, api_client, gas_operation):
         response = api_client.patch(
             gas_url(gas_operation.id),
@@ -216,17 +234,16 @@ class TestStationGasOperationUpdate:
         gas_operation.refresh_from_db()
         assert gas_operation.status == CarOperation.OperationStatus.PENDING
 
-    def test_patch_amount_after_sixty_seconds_fail(self, gas_operation):
+    def test_patch_amount_after_sixty_seconds_success(self, gas_operation):
         gas_operation.start_time = timezone.localtime() - timedelta(seconds=61)
         gas_operation.car_meter = Decimal("10100")
         gas_operation.save(update_fields=["start_time", "car_meter"])
 
         response = self.complete_amount(gas_operation)
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.data["code"] == "not_found"
+        assert response.status_code == status.HTTP_200_OK, response.data
         gas_operation.refresh_from_db()
-        assert gas_operation.status == CarOperation.OperationStatus.PENDING
+        assert gas_operation.status == CarOperation.OperationStatus.COMPLETED
 
     def test_patch_amount_above_tank_fail(self, gas_operation, car, branch):
         prepare_gas_for_amount(gas_operation)
@@ -723,6 +740,8 @@ class TestStationGasOperationUpdate:
         assert car.balance == Decimal("0.00")
         assert car.is_blocked_balance_update is False
         assert holder.balance == Decimal("1000.00") - expected["company_cost"]
+        # created while the car paid itself, charged to the holder
+        assert gas_operation.balance_source == balance_source
 
     @pytest.mark.parametrize(
         "balance_source",

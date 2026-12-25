@@ -145,7 +145,10 @@ class Command(BaseCommand):
             )
             if branch_ops:
                 branch_queues.append(branch_ops)
-                if options["max_stations"] and len(branch_queues) >= options["max_stations"]:
+                if (
+                    options["max_stations"]
+                    and len(branch_queues) >= options["max_stations"]
+                ):
                     break
 
         # Round-robin: one op from each branch per round.

@@ -268,6 +268,24 @@ class TestCarOperationCreate:
         assert created.company_cost == Decimal("100.00")
         assert self.car.balance == Decimal("0.00")
         assert holder.balance == Decimal("900.00")
+        assert created.balance_source == balance_source
+        assert response.data["balance_source"] == balance_source
+
+    def test_create_records_car_balance_source_by_default_success(self):
+        response = self.create()
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert CarOperation.objects.get().balance_source == Car.BalanceSource.CAR
+        assert response.data["balance_source"] == Car.BalanceSource.CAR
+
+    def test_create_ignores_sent_balance_source_success(self):
+        payload = self.build_payload()
+        payload["balance_source"] = Car.BalanceSource.COMPANY
+
+        response = self.create(payload)
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert CarOperation.objects.get().balance_source == Car.BalanceSource.CAR
 
     @pytest.mark.parametrize(("balance_source", "holder_fixture"), HOLDERS)
     def test_create_leaves_the_other_balances_untouched_success(

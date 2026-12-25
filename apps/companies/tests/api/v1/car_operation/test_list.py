@@ -2,6 +2,7 @@ import pytest
 from django.utils import timezone
 from rest_framework import status
 
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.companies.tests.api.v1.car_operation.helpers import (
     assert_operation_payload,
@@ -216,6 +217,46 @@ class TestCarOperationList:
         assert completed.id not in returned_ids(by_status)
         assert by_car.status_code == status.HTTP_200_OK
         assert returned_ids(by_car) == {pending.id}
+
+    def test_list_filter_balance_source_success(
+        self, auth_client, company_owner, company, car_operation_factory
+    ):
+        by_car = car_operation_factory()
+        by_branch = car_operation_factory()
+        by_company = car_operation_factory()
+        CarOperation.objects.filter(pk=by_branch.pk).update(
+            balance_source=Car.BalanceSource.BRANCH
+        )
+        CarOperation.objects.filter(pk=by_company.pk).update(
+            balance_source=Car.BalanceSource.COMPANY
+        )
+        client = auth_client(company_owner, company_id=company.id)
+
+        responses = {
+            source: client.get(operation_list_url(), {"balance_source": source})
+            for source in Car.BalanceSource.values
+        }
+
+        assert {source: r.status_code for source, r in responses.items()} == {
+            "car": status.HTTP_200_OK,
+            "branch": status.HTTP_200_OK,
+            "company": status.HTTP_200_OK,
+        }
+        assert returned_ids(responses["car"]) == {by_car.id}
+        assert returned_ids(responses["branch"]) == {by_branch.id}
+        assert returned_ids(responses["company"]) == {by_company.id}
+
+    @pytest.mark.parametrize("balance_source", ["khazna", "car,company"])
+    def test_list_filter_invalid_balance_source_fail(
+        self, balance_source, auth_client, company_owner, company, car_operation_factory
+    ):
+        car_operation_factory()
+
+        response = auth_client(company_owner, company_id=company.id).get(
+            operation_list_url(), {"balance_source": balance_source}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_list_filter_station_driver_worker_service_success(
         self,

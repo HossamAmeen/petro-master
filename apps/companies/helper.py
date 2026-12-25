@@ -18,6 +18,20 @@ from apps.shared.task_runner import run_task
 
 logger = logging.getLogger(__name__)
 
+
+def balance_source_value(value):
+    """The one ``balance_source`` asked for, or None when not given."""
+    if not value:
+        return None
+    if value not in Car.BalanceSource.values:
+        raise CustomValidationError(
+            message="مصدر الرصيد غير صحيح",
+            code="invalid_balance_source",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    return value
+
+
 # The only names export_car_operations gives its files. Downloads accept nothing
 # else, so a requested name can never reach outside the requester's folder.
 EXPORT_FILENAME_PATTERN = re.compile(r"export_[0-9]{8}_[0-9]{6}_[0-9a-f]{16}\.xlsx")
@@ -57,6 +71,9 @@ def get_car_operations_data(*args, **kwargs):
     ).distinct()
     if kwargs.get("car"):
         queryset = queryset.filter(car_id=kwargs.get("car"))
+    balance_source = balance_source_value(kwargs.get("balance_source"))
+    if balance_source:
+        queryset = queryset.filter(balance_source=balance_source)
     date_from = kwargs.get("date_from")
     if date_from:
         try:
@@ -99,11 +116,16 @@ def export_car_operations(*args, **kwargs):
     ws = wb.active
     ws.title = "Data Export"
     center_alignment = Alignment(horizontal="center", vertical="center")
-    cars = Car.objects.filter(
-        branch__company=kwargs.get("company_id"),
-        operations__status=CarOperation.OperationStatus.COMPLETED,
-        branch__in=kwargs.get("branches", []),
-    ).distinct()
+    car_filters = {
+        "branch__company": kwargs.get("company_id"),
+        "operations__status": CarOperation.OperationStatus.COMPLETED,
+        "branch__in": kwargs.get("branches", []),
+    }
+    balance_source = balance_source_value(kwargs.get("balance_source"))
+    if balance_source:
+        # one filter() call, so status and source must match the same operation
+        car_filters["operations__balance_source"] = balance_source
+    cars = Car.objects.filter(**car_filters).distinct()
     if kwargs.get("car"):
         cars = cars.filter(id=kwargs.get("car"))
     is_first_car = True
