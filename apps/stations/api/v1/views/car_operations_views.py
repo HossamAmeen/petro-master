@@ -108,6 +108,11 @@ class StationGasOperationAPIView(APIView):
                     raise CustomValidationError(
                         message="الكمية المطلوبة اكبر من الحد الأقصى", code="not_found"
                     )
+                if car_opertion.car_meter is None:
+                    raise CustomValidationError(
+                        message="يجب ادخال قراءة العداد اولا",
+                        code="car_meter_required",
+                    )
 
                 status = CarOperation.OperationStatus.COMPLETED
                 duration = (end_time - car_opertion.created).total_seconds()

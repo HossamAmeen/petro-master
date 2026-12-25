@@ -234,6 +234,27 @@ class TestStationGasOperationUpdate:
         gas_operation.refresh_from_db()
         assert gas_operation.status == CarOperation.OperationStatus.PENDING
 
+    @pytest.mark.parametrize("is_with_odometer", [True, False])
+    def test_patch_amount_without_car_meter_fail(
+        self, gas_operation, car, branch, is_with_odometer
+    ):
+        car.is_with_odometer = is_with_odometer
+        car.save(update_fields=["is_with_odometer"])
+        gas_operation.start_time = timezone.localtime()
+        gas_operation.save(update_fields=["start_time"])
+
+        response = self.complete_amount(gas_operation)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["code"] == "car_meter_required"
+        gas_operation.refresh_from_db()
+        car.refresh_from_db()
+        branch.refresh_from_db()
+        assert gas_operation.status == CarOperation.OperationStatus.PENDING
+        assert car.balance == Decimal("1000.00")
+        assert branch.balance == Decimal("500.00")
+        assert CompanyKhaznaTransaction.objects.count() == 0
+
     def test_patch_amount_after_sixty_seconds_success(self, gas_operation):
         gas_operation.start_time = timezone.localtime() - timedelta(seconds=61)
         gas_operation.car_meter = Decimal("10100")
