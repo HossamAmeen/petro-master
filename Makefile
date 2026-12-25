@@ -1,4 +1,4 @@
-.PHONY: run migrate makemigrations shell format lint check test test-features test-race coverage coverage-api process_ai restart stop backup backup-log backup-log-tail backup-cron-log
+.PHONY: run migrate makemigrations shell format lint check test test-features test-race coverage coverage-api process_ai snapshots company-snapshots station-snapshots restart stop backup backup-log backup-log-tail backup-cron-log
 
 -include .env
 
@@ -86,6 +86,18 @@ endif
 
 process_ai:
 	python3 manage.py process_ai_operations $(limit)
+
+# Store a balance snapshot of every company and every station. Extra flags:
+#   make snapshots SNAPSHOT_ARGS="--batch-size 10 --pause 0.5"
+SNAPSHOT_ARGS ?=
+
+snapshots: company-snapshots station-snapshots
+
+company-snapshots:
+	python3 manage.py generate_company_snapshots $(SNAPSHOT_ARGS)
+
+station-snapshots:
+	python3 manage.py generate_station_snapshots $(SNAPSHOT_ARGS)
 
 # pg_dump the DB_* database from .env into backups/.
 backup:
