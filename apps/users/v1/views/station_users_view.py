@@ -3,11 +3,13 @@ from rest_framework import filters, viewsets
 from rest_framework.permissions import IsAuthenticated
 
 from apps.shared.base_exception_class import CustomValidationError
-from apps.shared.constants import STATION_ROLES
+from apps.shared.constants import STATION_ADMIN_ROLES, STATION_ROLES
 from apps.shared.permissions import (
     CustomerSupportReadOnlyPermission,
     DashboardPermission,
     EitherPermission,
+    StationAdminOrDashboardPermission,
+    StationOwnerOrDashboardWritePermission,
     StationPermission,
 )
 from apps.users.models import StationOwner, User, Worker
@@ -41,6 +43,7 @@ class StationOwnerViewSet(viewsets.ModelViewSet):
         return [
             IsAuthenticated(),
             EitherPermission([StationPermission, DashboardPermission]),
+            StationOwnerOrDashboardWritePermission(),
             CustomerSupportReadOnlyPermission(),
         ]
 
@@ -68,12 +71,13 @@ class StationBranchManagerViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            StationAdminOrDashboardPermission(),
+            StationOwnerOrDashboardWritePermission(),
             CustomerSupportReadOnlyPermission(),
         ]
 
     def get_queryset(self):
-        if self.request.user.role == User.UserRoles.StationOwner:
+        if self.request.user.role in STATION_ADMIN_ROLES:
             return self.queryset.filter(station=self.request.station_id)
         return self.queryset
 
@@ -100,7 +104,7 @@ class WorkerViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         return [
             IsAuthenticated(),
-            EitherPermission([StationPermission, DashboardPermission]),
+            StationAdminOrDashboardPermission(),
             CustomerSupportReadOnlyPermission(),
         ]
 

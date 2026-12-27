@@ -78,6 +78,16 @@ class CreateWorkerSerializer(serializers.ModelSerializer):
                 raise CustomValidationError(
                     message="Station branch not related to your station."
                 )
+            # a branch manager only reaches the workers of the managed branches
+            if (
+                self.context["request"].user.role == User.UserRoles.StationBranchManager
+                and not validated_data["station_branch"]
+                .managers.filter(user=self.context["request"].user)
+                .exists()
+            ):
+                raise CustomValidationError(
+                    message="Station branch not managed by you."
+                )
         return Worker.objects.create(**validated_data)
 
 
@@ -117,6 +127,17 @@ class StationOwnerSerializer(serializers.ModelSerializer):
         model = StationOwner
         exclude = ["reset_password_token", "reset_password_token_created_at"]
         extra_kwargs = {"password": {"write_only": True}}
+
+    def validate(self, attrs):
+        request = self.context["request"]
+        if request.user.role == User.UserRoles.StationOwner:
+            # an owner manages the owners of their own station, nothing more
+            attrs["role"] = User.UserRoles.StationOwner
+            attrs["station_id"] = request.station_id
+            attrs.pop("station", None)
+            attrs.pop("is_staff", None)
+            attrs.pop("is_superuser", None)
+        return attrs
 
     def create(self, validated_data):
         validated_data["password"] = make_password(validated_data["password"])
@@ -189,12 +210,19 @@ class StationBranchManagerCreationSerializer(serializers.ModelSerializer):
             if self.context["request"].method == "POST" and "station_id" not in attrs:
                 raise CustomValidationError("لازم اختيار المحطة")
 
-            if "station_branches" in attrs:
-                self.station_branches = StationBranch.objects.filter(
-                    id__in=attrs["station_branches"], station_id=attrs["station_id"]
-                )
-                if self.station_branches.count() != len(attrs["station_branches"]):
-                    raise CustomValidationError("بعض الفروع غير موجودة في المحطة")
+        else:
+            # a station owner cannot move a manager to another station
+            attrs["station_id"] = self.context["request"].station_id
+
+        if "station_branches" in attrs:
+            station_id = attrs.get(
+                "station_id", getattr(self.instance, "station_id", None)
+            )
+            self.station_branches = StationBranch.objects.filter(
+                id__in=attrs["station_branches"], station_id=station_id
+            )
+            if self.station_branches.count() != len(attrs["station_branches"]):
+                raise CustomValidationError("بعض الفروع غير موجودة في المحطة")
         return super().validate(attrs)
 
     def create(self, validated_data):
@@ -212,8 +240,6 @@ class StationBranchManagerCreationSerializer(serializers.ModelSerializer):
             raise CustomValidationError("كلمتا المرور غير متطابقة.")
         validated_data["password"] = make_password(validated_data["password"])
         validated_data.pop("confirm_password", None)
-        if self.context["request"].user.role == User.UserRoles.StationOwner:
-            validated_data["station_id"] = self.context["request"].station_id
 
         station_branches = validated_data.pop("station_branches", None)
 

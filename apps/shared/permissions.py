@@ -55,6 +55,18 @@ class StationAdminOrDashboardPermission(BasePermission):
         )
 
 
+class StationOwnerOrDashboardWritePermission(BasePermission):
+    """Among station roles only the owner may write. Reads are left to the
+    permissions next to this one."""
+
+    def has_permission(self, request, view):
+        return (
+            request.method in SAFE_METHODS
+            or request.user.role == User.UserRoles.StationOwner
+            or request.user.role in DASHBOARD_ROLES
+        )
+
+
 class CompanyOrDashboardPermission(BasePermission):
     """Company roles and dashboard roles only; every other role is refused."""
 
