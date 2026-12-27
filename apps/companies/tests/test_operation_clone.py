@@ -95,6 +95,35 @@ class TestCloneCarOperation(CloneTestCase):
         ):
             assert getattr(clone, field) == getattr(self.source, field), field
 
+    def test_clone_points_to_the_operation_it_was_cloned_from(self):
+        clone = self.clone()
+        self.source = clone
+        second = self.clone()
+
+        clone.refresh_from_db()
+        second.refresh_from_db()
+        assert clone.cloned_from_id != clone.pk and clone.is_cloned
+        assert second.cloned_from == clone
+        assert clone.cloned_from.is_cloned is False
+
+    @pytest.mark.parametrize(
+        ("recorded", "expected"),
+        [
+            (None, Car.FuelType.DIESEL),
+            (Car.FuelType.GASOLINE, Car.FuelType.GASOLINE),
+        ],
+    )
+    def test_fuel_type_falls_back_to_the_car(self, company_car, recorded, expected):
+        company_car.fuel_type = Car.FuelType.DIESEL
+        company_car.save(update_fields=["fuel_type"])
+        self.source.fuel_type = recorded
+        self.source.save(update_fields=["fuel_type"])
+
+        clone = self.clone()
+
+        clone.refresh_from_db()
+        assert clone.fuel_type == expected
+
     def test_recalculates_money_from_the_new_amount(self):
         # service cost 10, company branch fees 10%, station branch fees 2
         clone = self.clone()

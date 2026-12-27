@@ -242,7 +242,14 @@ def clone_car_operation(*, source, amount, user):
         company_branch=car.branch,
         station_branch=station_branch,
     )
-    clone = build_clone(source, {"amount": amount, **costs}, user)
+    overrides = {
+        "amount": amount,
+        "cloned_from": source,
+        # station operations are saved without a fuel type: use the car's
+        "fuel_type": source.fuel_type or car.fuel_type,
+        **costs,
+    }
+    clone = build_clone(source, overrides, user)
     clone.save()
 
     if clone.status == CarOperation.OperationStatus.COMPLETED:

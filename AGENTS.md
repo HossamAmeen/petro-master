@@ -128,7 +128,7 @@ Layouts live in `docker/dev/` and `docker/prod/`. Each folder has a `Dockerfile`
 
 ## Django admin
 
-Cloning a car operation sets `CarOperation.cloned_from`. The direction chosen on the clone form is saved as `is_incoming` on both khazna rows of a completed clone (`is_internal=False`), not on the operation: True (وارد) charges the company and the station branch, False (صادر, completed sources only) gives the money back. The company reconciliations skip clones of completed operations, which their transactions already count; the station reconciliation does not.
+Cloning a car operation sets `CarOperation.cloned_from`. The clone keeps the source's `fuel_type`, or takes the car's when the source has none (station operations are saved without one). The direction chosen on the clone form is saved as `is_incoming` on both khazna rows of a completed clone (`is_internal=False`), not on the operation: True (وارد) charges the company and the station branch, False (صادر, completed sources only) gives the money back. The company reconciliations skip clones of completed operations, which their transactions already count; the station reconciliation does not.
 
 The company home page (`car_operations[]`) and `car-operations/` (list and detail) send `is_cloned`, true when `cloned_from` is set; the company app shows a badge for it.
 
