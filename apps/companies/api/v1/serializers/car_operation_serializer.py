@@ -69,6 +69,7 @@ class ListCarOperationSerializer(serializers.ModelSerializer):
             "fuel_image",
             "fuel_consumption_rate",
             "balance_source",
+            "is_cloned",
             "service_category",
             "created_by",
             "updated_by",
@@ -117,6 +118,7 @@ class ListCompanyCarOperationSerializer(ListCarOperationSerializer):
             "fuel_image",
             "fuel_consumption_rate",
             "balance_source",
+            "is_cloned",
             "service_category",
         ]
 
@@ -153,6 +155,7 @@ class ListCompanyHomeCarOperationSerializer(serializers.ModelSerializer):
             "company_cost",
             "amount",
             "unit",
+            "is_cloned",
         ]
 
     def to_representation(self, instance):

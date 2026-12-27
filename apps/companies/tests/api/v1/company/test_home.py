@@ -409,6 +409,7 @@ FLUTTER_CAR_OPERATION_FIELDS = {
     "company_cost": (str, NONE),
     "amount": (str, NONE),
     "unit": (str, NONE),
+    "is_cloned": (bool,),
 }
 
 FLUTTER_CAR_FIELDS = {

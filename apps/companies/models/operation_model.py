@@ -96,6 +96,10 @@ class CarOperation(AbstractBaseModel):
             )
         super().delete(*args, **kwargs)
 
+    @property
+    def is_cloned(self) -> bool:
+        return self.cloned_from_id is not None
+
     def charged_from(self, car):
         """Record the balance source of ``car``, the car that pays this operation."""
         self.balance_source = car.balance_source
