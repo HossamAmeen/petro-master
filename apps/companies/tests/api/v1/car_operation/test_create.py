@@ -14,6 +14,7 @@ from apps.companies.tests.api.v1.car_operation.helpers import (
 )
 from apps.notifications.models import Notification
 from apps.stations.models.stations_models import StationBranchService
+from apps.stations.tests.helpers import assert_company_notes_name_the_balance
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
@@ -186,6 +187,7 @@ class TestCarOperationCreate:
         assert station_owner.id in money_user_ids
         assert branch_manager.id in money_user_ids
         assert station_worker.id in money_user_ids
+        assert_company_notes_name_the_balance(Car.BalanceSource.CAR, "وخصم مبلغ")
 
     def test_create_with_company_fees_success(self, company_branch):
         company_branch.fees = Decimal("10.00")

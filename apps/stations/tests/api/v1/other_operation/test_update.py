@@ -10,6 +10,7 @@ from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.stations.models.service_models import Service
 from apps.stations.tests.helpers import (
+    assert_company_notes_name_the_balance,
     fund_balance_source,
     image_file,
     notification_user_ids,
@@ -495,6 +496,7 @@ class TestStationOtherOperationUpdate:
         assert holder.balance == Decimal("1000.00") - expected["company_cost"]
         # created while the car paid itself, charged to the holder
         assert other_operation.balance_source == balance_source
+        assert_company_notes_name_the_balance(balance_source, "وتم الخصم")
 
     @pytest.mark.parametrize(
         "balance_source",

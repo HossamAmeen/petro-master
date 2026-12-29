@@ -11,6 +11,7 @@ from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
 from apps.stations.tests.helpers import (
+    assert_company_notes_name_the_balance,
     fund_balance_source,
     gas_costs,
     gas_url,
@@ -422,6 +423,7 @@ class TestStationGasOperationUpdate:
         assert other_company_owner.id not in company_money_users
         assert second_branch_company_manager.id not in company_money_users
         assert finance_user.id not in station_money_users | company_money_users
+        assert_company_notes_name_the_balance(Car.BalanceSource.CAR, "وخصم مبلغ")
 
         worker_types = set(
             Notification.objects.filter(user_id=station_worker.id).values_list(
@@ -763,6 +765,7 @@ class TestStationGasOperationUpdate:
         assert holder.balance == Decimal("1000.00") - expected["company_cost"]
         # created while the car paid itself, charged to the holder
         assert gas_operation.balance_source == balance_source
+        assert_company_notes_name_the_balance(balance_source, "وخصم مبلغ")
 
     @pytest.mark.parametrize(
         "balance_source",

@@ -17,6 +17,7 @@ from apps.companies.operation_clone import CloneError, clone_car_operation
 from apps.companies.tests.helpers import set_balance
 from apps.notifications.models import Notification
 from apps.stations.tests.helpers import (
+    assert_company_notes_name_the_balance,
     gas_url,
     image_file,
     prepare_gas_for_amount,
@@ -445,6 +446,29 @@ class TestCloneCarOperationBalanceSource(CloneTestCase):
 
         holder.refresh_from_db()
         assert holder.balance == Decimal("1000.00")
+
+    def test_company_notification_names_the_paying_balance(
+        self,
+        company_owner,
+        company_car,
+        company_branch,
+        company,
+        mock_firebase_notifications,
+        django_capture_on_commit_callbacks,
+    ):
+        self.complete_source()
+        self.fund(
+            company_car,
+            company_branch,
+            company,
+            Car.BalanceSource.COMPANY,
+            "1000.00",
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            self.clone()
+
+        assert_company_notes_name_the_balance(Car.BalanceSource.COMPANY, "وخصم مبلغ")
 
     def test_car_sourced_clone_still_deducts_the_car(
         self, company_car, company_branch, company, mock_firebase_notifications

@@ -409,7 +409,7 @@ class CreateCarOperationSerializer(CarOperationSerializer):
             )
             message = (
                 f"تم تفويل سيارة رقم {car.plate} بعدد {validated_data['amount']} لتر "  # noqa
-                f"وخصم مبلغ بمقدار {validated_data['company_cost']:.2f} جنية"  # noqa
+                f"وخصم مبلغ بمقدار {validated_data['company_cost']:.2f} جنية من {car.balance_source_name}"  # noqa
             )
             notification_users = list(
                 CompanyUser.objects.filter(
@@ -520,7 +520,7 @@ class UpdateCarOperationSerializer(CarOperationSerializer):
                 )
                 message = (
                     f"تم تفويل سيارة رقم {car.plate} بعدد {car_operation.amount} لتر "  # noqa
-                    f"وخصم مبلغ بمقدار {car_operation.company_cost:.2f} جنية"  # noqa
+                    f"وخصم مبلغ بمقدار {car_operation.company_cost:.2f} جنية من {car.balance_source_name}"  # noqa
                 )
                 notification_users = list(
                     CompanyUser.objects.filter(

@@ -194,7 +194,11 @@ def apply_financial_effects(*, clone, car, station_branch, note, user):
 
     notify_on_commit(
         company_notification_users(company_branch.company_id, company_branch.id),
-        (f"{fueling_message} " f"وخصم مبلغ بمقدار {clone.company_cost:.2f} جنية"),
+        (
+            f"{fueling_message} "
+            f"وخصم مبلغ بمقدار {clone.company_cost:.2f} جنية "
+            f"من {car.balance_source_name}"
+        ),
     )
 
 

@@ -10,6 +10,24 @@ from apps.companies.models.company_models import Car
 from apps.companies.tests.helpers import set_balance  # noqa: F401  (re-exported)
 from apps.notifications.models import Notification
 
+BALANCE_NAMES = {
+    Car.BalanceSource.CAR: "رصيد السيارة",
+    Car.BalanceSource.BRANCH: "رصيد الفرع",
+    Car.BalanceSource.COMPANY: "رصيد الشركة",
+}
+
+
+def assert_company_notes_name_the_balance(balance_source, marker):
+    """Only the company messages (those with ``marker``) say which balance paid."""
+    notes = Notification.objects.filter(type=Notification.NotificationType.MONEY)
+    company_notes = notes.filter(title__contains=marker)
+    assert company_notes.exists()
+    for note in company_notes:
+        assert note.title.endswith(f"من {BALANCE_NAMES[balance_source]}")
+        assert note.description == note.title
+    for note in notes.exclude(title__contains=marker):
+        assert "رصيد" not in note.title
+
 
 def fund_balance_source(car, company_branch, company, balance_source, **overrides):
     """Point the car at a holder and leave only that holder funded."""

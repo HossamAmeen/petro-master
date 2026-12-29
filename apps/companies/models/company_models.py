@@ -187,13 +187,18 @@ class Car(AbstractBaseModel):
         return self.balance_holder.balance
 
     @property
+    def balance_source_name(self):
+        """Arabic name of the balance that pays for this car, for messages."""
+        return {
+            self.BalanceSource.CAR: "رصيد السيارة",
+            self.BalanceSource.BRANCH: "رصيد الفرع",
+            self.BalanceSource.COMPANY: "رصيد الشركة",
+        }[self.balance_source]
+
+    @property
     def not_enough_balance_message(self):
         """Error text naming the balance that is too low to pay for this car."""
-        return {
-            self.BalanceSource.CAR: "رصيد السيارة غير كافٍ",
-            self.BalanceSource.BRANCH: "رصيد الفرع غير كافٍ",
-            self.BalanceSource.COMPANY: "رصيد الشركة غير كافٍ",
-        }[self.balance_source]
+        return f"{self.balance_source_name} غير كافٍ"
 
     def deduct_balance(self, amount):
         """Subtract ``amount`` from the balance funding this car and persist it.

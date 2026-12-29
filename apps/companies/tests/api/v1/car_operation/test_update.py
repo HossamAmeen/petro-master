@@ -4,12 +4,14 @@ import pytest
 from rest_framework import status
 
 from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransaction
+from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.companies.tests.api.v1.car_operation.helpers import (
     operation_detail_url,
     set_balance,
 )
 from apps.notifications.models import Notification
+from apps.stations.tests.helpers import assert_company_notes_name_the_balance
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
@@ -104,6 +106,7 @@ class TestCarOperationUpdate:
         assert branch_manager.id in money_user_ids
         assert company_owner.id in money_user_ids
         assert company_branch_manager.id in money_user_ids
+        assert_company_notes_name_the_balance(Car.BalanceSource.CAR, "وخصم مبلغ")
 
     @pytest.mark.parametrize("role_fixture", ["company_owner", "admin_user"])
     def test_partial_update_complete_allowed_roles_success(

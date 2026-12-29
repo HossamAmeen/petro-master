@@ -238,7 +238,7 @@ class StationGasOperationAPIView(APIView):
                 )
                 message = (
                     f"تم تفويل سيارة رقم {car_opertion.car.plate} بعدد {car_opertion.amount} لتر "
-                    f"وخصم مبلغ بمقدار {car_opertion.company_cost:.2f} جنية"  # noqa
+                    f"وخصم مبلغ بمقدار {car_opertion.company_cost:.2f} جنية من {car.balance_source_name}"  # noqa
                 )
                 notification_users = []
                 try:
@@ -397,7 +397,7 @@ class StationOtherOperationAPIView(APIView):
                 is_internal=False,
                 balance_holder=car.balance_holder,
             )
-            message = f"تم اضافة الخدمه {serializer.data['service_name']} بنجاح الي السيارة رقم {car.plate} بقيمة {company_cost:.2f} جنية"  # noqa
+            message = f"تم اضافة الخدمه {serializer.data['service_name']} بنجاح الي السيارة رقم {car.plate} بقيمة {company_cost:.2f} جنية وتم الخصم من {car.balance_source_name}"  # noqa
             notification_users = list(
                 CompanyUser.objects.filter(company_id=company_id).values_list(
                     "id", flat=True
