@@ -193,6 +193,7 @@ class ListStationCarOperationSerializer(serializers.ModelSerializer):
             "motor_image",
             "fuel_image",
             "balance_source",
+            "is_cloned",
         ]
         # taken from the car, never from the request
         read_only_fields = ["balance_source"]

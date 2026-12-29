@@ -152,6 +152,7 @@ class ListStationHomeCarOperationSerializer(serializers.ModelSerializer):
             "fuel_image",
             "fuel_consumption_rate",
             "service_category",
+            "is_cloned",
         ]
 
     def to_representation(self, instance):
