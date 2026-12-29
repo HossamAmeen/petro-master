@@ -170,7 +170,7 @@ class TestCashRequestRetrieve:
 
         assert response.status_code == status.HTTP_200_OK
         assert_cash_request_payload(response.data, cash_request, station_worker)
-        assert response.data["amount"] == "None"
+        assert response.data["amount"] == str(cash_request.amount)
         assert response.data["is_owner"] is False
         assert response.data["station_branch"] is None
 

@@ -88,7 +88,7 @@ class TestStationHome:
         assert response.status_code == status.HTTP_200_OK
         assert Decimal(str(response.data["balance"])) == Decimal("40.00")
         assert Decimal(str(response.data["distributed_balance"])) == Decimal("40.00")
-        assert Decimal(str(response.data["total_balance"])) == Decimal("80.00")
+        assert Decimal(str(response.data["total_balance"])) == Decimal("40.00")
         assert response.data["branches_count"] == 1
         assert response.data["workers_count"] == 1
         assert response.data["managers_count"] == 0

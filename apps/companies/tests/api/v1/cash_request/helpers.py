@@ -18,11 +18,12 @@ def cash_request_detail_url(request_id):
 
 
 def expected_amount(cash_request, user):
+    cost = None
     if user.role in COMPANY_ROLES:
-        return str(cash_request.company_cost)
-    if user.role in STATION_ROLES:
-        return str(cash_request.station_cost)
-    return str(cash_request.amount)
+        cost = cash_request.company_cost
+    elif user.role in STATION_ROLES:
+        cost = cash_request.station_cost
+    return str(cash_request.amount if cost is None else cost)
 
 
 def expected_is_owner(cash_request, user):

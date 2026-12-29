@@ -171,12 +171,49 @@ class TestBranchManagerRole:
         assert unmanaged.status_code == status.HTTP_400_BAD_REQUEST
         assert not Worker.objects.filter(phone_number="01722222222").exists()
 
+    def test_moves_workers_to_managed_branches_only(
+        self, admin_user, station_worker, branch, unmanaged_branch
+    ):
+        url = workers_detail_url(station_worker.id)
+        payload = {"station_branch": unmanaged_branch.id}
+
+        refused = self.client.patch(url, payload, format="json")
+        station_worker.refresh_from_db()
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert station_worker.station_branch_id == branch.id
+
+        StationBranchManager.objects.create(
+            station_branch=unmanaged_branch, user=self.manager, created_by=admin_user
+        )
+        moved = self.client.patch(url, payload, format="json")
+        station_worker.refresh_from_db()
+        assert moved.status_code == status.HTTP_200_OK
+        assert station_worker.station_branch_id == unmanaged_branch.id
+
 
 class TestStationOwnerRole:
     @pytest.fixture(autouse=True)
     def setup(self, auth_client, station_owner, station):
         self.owner = station_owner
         self.client = auth_client(station_owner, station_id=station.id)
+
+    def test_moves_a_worker_inside_the_station_only(
+        self, station_worker, unmanaged_branch, other_station_branch
+    ):
+        url = workers_detail_url(station_worker.id)
+
+        moved = self.client.patch(
+            url, {"station_branch": unmanaged_branch.id}, format="json"
+        )
+        refused = self.client.patch(
+            url, {"station_branch": other_station_branch.id}, format="json"
+        )
+
+        assert moved.status_code == status.HTTP_200_OK
+        assert moved.data["station_branch"]["id"] == unmanaged_branch.id
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        station_worker.refresh_from_db()
+        assert station_worker.station_branch_id == unmanaged_branch.id
 
     def test_resets_a_manager_password_success(self, branch_manager):
         response = self.client.patch(

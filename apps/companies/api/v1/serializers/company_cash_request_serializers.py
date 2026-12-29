@@ -54,10 +54,14 @@ class ListCompanyCashRequestSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["worker"] = data["approved_by"]
+        # A cost is empty until it is calculated (the station one on approval);
+        # until then `amount` stays the requested cash.
         if self.user_role in COMPANY_ROLES:
-            data["amount"] = str(instance.company_cost)
+            if instance.company_cost is not None:
+                data["amount"] = str(instance.company_cost)
         elif self.user_role in STATION_ROLES:
-            data["amount"] = str(instance.station_cost)
+            if instance.station_cost is not None:
+                data["amount"] = str(instance.station_cost)
             # The OTP is the driver's proof; the approving worker must not see it.
             data.pop("otp", None)
         return data

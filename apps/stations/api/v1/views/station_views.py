@@ -160,6 +160,7 @@ class StationHomeAPIView(APIView):
             )
 
             distributed_balance = branches_balance or 0
+            total_balance = base_balance + distributed_balance
 
         if request.user.role == User.UserRoles.StationBranchManager:
             branches_balance = (
@@ -171,8 +172,11 @@ class StationHomeAPIView(APIView):
             base_balance = branches_balance or 0
 
             distributed_balance = branches_balance or 0
+            # both are the managed branches' money, so it is counted once
+            total_balance = base_balance
         if request.user.role == User.UserRoles.StationWorker:
             base_balance = 0
+            total_balance = 0
             distributed_balance = 0
             branches_balance = 0
 
@@ -202,7 +206,7 @@ class StationHomeAPIView(APIView):
             "balance": base_balance,
             "branches_balance": branches_balance,
             "distributed_balance": distributed_balance,
-            "total_balance": base_balance + distributed_balance,
+            "total_balance": total_balance,
             "workers_count": workers_count,
             "managers_count": manager_count,
             "branches_count": branch_count,

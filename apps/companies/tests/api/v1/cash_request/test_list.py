@@ -189,7 +189,7 @@ class TestCashRequestList:
         assert_cash_request_payload(
             response.data["results"][0], in_progress, station_worker
         )
-        assert response.data["results"][0]["amount"] == "None"
+        assert response.data["results"][0]["amount"] == str(in_progress.amount)
         assert response.data["results"][0]["status"] == (
             CompanyCashRequest.Status.IN_PROGRESS
         )

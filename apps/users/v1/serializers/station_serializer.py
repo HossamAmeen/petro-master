@@ -28,7 +28,29 @@ class ListWorkerSerializer(serializers.ModelSerializer):
 
 
 @extend_schema_serializer(exclude_fields=["email"])
-class CreateWorkerSerializer(serializers.ModelSerializer):
+class WorkerBranchScopeMixin:
+    """Keeps station users from putting a worker in a branch they do not run."""
+
+    def validate_station_branch(self, station_branch):
+        request = self.context["request"]
+        if request.user.role in STATION_ADMIN_ROLES:
+            # check station branch related to station
+            if station_branch.station_id != request.station_id:
+                raise CustomValidationError(
+                    message="Station branch not related to your station."
+                )
+            # a branch manager only reaches the workers of the managed branches
+            if (
+                request.user.role == User.UserRoles.StationBranchManager
+                and not station_branch.managers.filter(user=request.user).exists()
+            ):
+                raise CustomValidationError(
+                    message="Station branch not managed by you."
+                )
+        return station_branch
+
+
+class CreateWorkerSerializer(WorkerBranchScopeMixin, serializers.ModelSerializer):
     email = serializers.EmailField(required=False)
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
@@ -69,32 +91,20 @@ class CreateWorkerSerializer(serializers.ModelSerializer):
         )
         validated_data["password"] = make_password(validated_data["password"])
         validated_data.pop("confirm_password", None)
-        if self.context["request"].user.role in STATION_ADMIN_ROLES:
-            # check station branch related to station
-            if (
-                validated_data["station_branch"].station_id
-                != self.context["request"].station_id
-            ):
-                raise CustomValidationError(
-                    message="Station branch not related to your station."
-                )
-            # a branch manager only reaches the workers of the managed branches
-            if (
-                self.context["request"].user.role == User.UserRoles.StationBranchManager
-                and not validated_data["station_branch"]
-                .managers.filter(user=self.context["request"].user)
-                .exists()
-            ):
-                raise CustomValidationError(
-                    message="Station branch not managed by you."
-                )
         return Worker.objects.create(**validated_data)
 
 
-class UpdateWorkerSerializer(serializers.ModelSerializer):
+class UpdateWorkerSerializer(WorkerBranchScopeMixin, serializers.ModelSerializer):
     class Meta:
         model = Worker
-        fields = ["id", "name", "phone_number", "password", "confirm_password"]
+        fields = [
+            "id",
+            "name",
+            "phone_number",
+            "station_branch",
+            "password",
+            "confirm_password",
+        ]
 
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
@@ -112,6 +122,14 @@ class UpdateWorkerSerializer(serializers.ModelSerializer):
             validated_data["password"] = make_password(validated_data["password"])
             validated_data.pop("confirm_password", None)
         return super().update(instance, validated_data)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # The station app reads the branch as an object, as in the list.
+        data["station_branch"] = SingleStationBranchSerializer(
+            instance.station_branch
+        ).data
+        return data
 
 
 class WorkerWithBranchSerializer(serializers.ModelSerializer):

@@ -33,6 +33,23 @@ class TestDriverDelete:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not Driver.objects.filter(pk=company_driver.id).exists()
 
+    @pytest.mark.parametrize("factory", ["cash_request_factory", "operation"])
+    def test_delete_driver_with_history_fail(
+        self, request, factory, auth_client, company_owner, company, company_driver
+    ):
+        if factory == "operation":
+            request.getfixturevalue("car_operation_factory")(driver=company_driver)
+        else:
+            request.getfixturevalue(factory)(company=company, driver=company_driver)
+
+        response = auth_client(company_owner, company_id=company.id).delete(
+            driver_detail_url(company_driver.id)
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["code"] == "protected"
+        assert Driver.objects.filter(pk=company_driver.id).exists()
+
     def test_delete_outside_company_scope_fail(
         self,
         auth_client,

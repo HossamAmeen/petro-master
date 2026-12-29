@@ -1,7 +1,7 @@
 import math
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, ProtectedError
 from django.utils import timezone
 from drf_spectacular.utils import (
     OpenApiExample,
@@ -69,6 +69,15 @@ class DriverViewSet(InjectUserMixin, viewsets.ModelViewSet):
         if self.request.user.role == User.UserRoles.CompanyBranchManager:
             return self.queryset.filter(branch__managers__user=self.request.user)
         return self.queryset
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise CustomValidationError(
+                message="لا يمكن حذف السائق لوجود عمليات أو طلبات نقدية مرتبطة به",
+                code="protected",
+            )
 
 
 class CarViewSet(InjectUserMixin, viewsets.ModelViewSet):
