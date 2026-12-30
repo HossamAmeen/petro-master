@@ -75,12 +75,26 @@ class TestStationGasOperationDelete:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data["code"] == "not_found"
 
-    def test_delete_by_another_authenticated_user_success(
-        self, auth_client, second_station_worker, station, gas_operation
+    @pytest.mark.parametrize(
+        "role_fixture",
+        [
+            "second_station_worker",
+            "station_owner",
+            "branch_manager",
+            "company_owner",
+            "other_company_owner",
+            "admin_user",
+        ],
+    )
+    def test_delete_by_another_user_fail(
+        self, role_fixture, request, auth_client, station, gas_operation
     ):
-        response = auth_client(second_station_worker, station_id=station.id).delete(
+        user = request.getfixturevalue(role_fixture)
+
+        response = auth_client(user, station_id=station.id).delete(
             gas_url(gas_operation.id)
         )
 
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-        assert not CarOperation.objects.filter(id=gas_operation.id).exists()
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["code"] == "not_found"
+        assert CarOperation.objects.filter(id=gas_operation.id).exists()

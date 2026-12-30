@@ -52,6 +52,7 @@ class StationGasOperationAPIView(APIView):
                     CarOperation.OperationStatus.PENDING,
                     CarOperation.OperationStatus.IN_PROGRESS,
                 ],
+                worker_id=request.user.id,
             )
             .first()
         )
@@ -276,6 +277,7 @@ class StationGasOperationAPIView(APIView):
                 CarOperation.OperationStatus.PENDING,
                 CarOperation.OperationStatus.IN_PROGRESS,
             ],
+            worker_id=request.user.id,
         ).first()
         if not car_opertion:
             raise CustomValidationError(

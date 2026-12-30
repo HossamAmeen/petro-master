@@ -532,31 +532,6 @@ class TestStationGasOperationUpdate:
         assert car.last_meter == 10100
         assert car.fuel_consumption_rate == 9
 
-    def test_complete_by_another_authenticated_worker_success(
-        self, auth_client, second_station_worker, station, gas_operation
-    ):
-        prepare_gas_for_amount(gas_operation)
-
-        response = self.complete_amount(
-            gas_operation,
-            "20",
-            client=auth_client(second_station_worker, station_id=station.id),
-        )
-
-        assert response.status_code == status.HTTP_200_OK, response.data
-        gas_operation.refresh_from_db()
-        assert gas_operation.status == CarOperation.OperationStatus.COMPLETED
-        assert gas_operation.worker_id == gas_operation.worker_id
-        station_money_users = set(
-            Notification.objects.filter(
-                type=Notification.NotificationType.MONEY,
-                title__contains="تم تفويل",
-            )
-            .exclude(title__contains="وخصم مبلغ")
-            .values_list("user_id", flat=True)
-        )
-        assert second_station_worker.id in station_money_users
-
     def test_complete_can_drive_station_branch_balance_negative_success(
         self, gas_operation, company_branch, branch
     ):
@@ -689,26 +664,34 @@ class TestStationGasOperationUpdate:
             == 0
         )
 
-    @pytest.mark.parametrize("role_fixture", ["admin_user", "company_owner"])
-    def test_complete_as_authenticated_non_worker_success(
-        self, role_fixture, request, auth_client, station, gas_operation, company
+    @pytest.mark.parametrize(
+        "role_fixture",
+        [
+            "second_station_worker",
+            "station_owner",
+            "branch_manager",
+            "company_owner",
+            "other_company_owner",
+            "admin_user",
+        ],
+    )
+    def test_complete_by_another_user_fail(
+        self, role_fixture, request, auth_client, station, gas_operation, car
     ):
         user = request.getfixturevalue(role_fixture)
         prepare_gas_for_amount(gas_operation)
-        kwargs = {"station_id": station.id}
-        if role_fixture == "company_owner":
-            kwargs["company_id"] = company.id
 
         response = self.complete_amount(
-            gas_operation, "20", client=auth_client(user, **kwargs)
+            gas_operation, "20", client=auth_client(user, station_id=station.id)
         )
 
-        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["code"] == "not_found"
         gas_operation.refresh_from_db()
-        assert gas_operation.status == CarOperation.OperationStatus.COMPLETED
-        assert user.id in notification_user_ids(
-            Notification.NotificationType.MONEY, "تم تفويل"
-        )
+        car.refresh_from_db()
+        assert gas_operation.status == CarOperation.OperationStatus.PENDING
+        assert car.balance == Decimal("1000.00")
+        assert not Notification.objects.exists()
 
     def test_complete_diesel_service_success(
         self,
