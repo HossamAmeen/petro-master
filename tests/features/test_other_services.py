@@ -92,8 +92,8 @@ class TestOtherServices:
         # When the worker completes the wash
         response = self.complete(operation.id)
 
-        # Then the holder pays cost + fee, only the company khazna is charged,
-        # the car is unlocked and both sides are notified
+        # Then the holder pays cost + fee, the station branch balance
+        # drops, the car is unlocked and both sides are notified
         assert response.status_code == status.HTTP_200_OK, response.data
         operation.refresh_from_db()
         assert operation.status == CarOperation.OperationStatus.COMPLETED
@@ -102,8 +102,8 @@ class TestOtherServices:
         assert operation.unit == Service.ServiceUnit.UNIT
         # 50 + the company branch's 10% other-service fee
         assert fresh_balance(holder) == Decimal("945.00")
-        # unlike fueling, the station branch balance is not touched
-        assert fresh_balance(self.station_branch) == Decimal("500.00")
+        # as with fueling, the station branch balance drops by the station's cost
+        assert fresh_balance(self.station_branch) == Decimal("452.50")
         assert CompanyKhaznaTransaction.objects.get().amount == Decimal("55.00")
         # 50 minus the station branch's 5% other-service fee
         assert StationKhaznaTransaction.objects.get().amount == Decimal("47.50")
@@ -116,10 +116,7 @@ class TestOtherServices:
             self.company_manager.id,
         }
 
-    def test_completed_wash_is_missing_from_station_totals_fail(self):
-        """Open issue: completing another service never stores `company_cost`,
-        `station_cost` or `profits` on the operation, so the station's
-        `other_balance` stays 0 although it earned 47.50."""
+    def test_completed_wash_counts_in_station_totals_success(self):
         # Given a completed wash
         self.fund()
         operation_id, _ = complete_other_service(
@@ -129,11 +126,12 @@ class TestOtherServices:
         # When the station owner lists operations
         listed = sign_in("station", self.station_owner).get(operations_url())
 
-        # Then the earned amount is missing from the station's other-balance
+        # Then the costs are stored and count in the station's other-balance
         operation = CarOperation.objects.get(id=operation_id)
-        assert operation.station_cost is None
-        assert operation.company_cost is None
-        assert listed.data["other_balance"] == 0
+        assert operation.company_cost == Decimal("55.00")
+        assert operation.station_cost == Decimal("47.50")
+        assert operation.profits == Decimal("7.50")
+        assert listed.data["other_balance"] == Decimal("47.50")
 
     def test_cancel_unlocks_the_car_success(self):
         # Given a verified, still-open other-service visit

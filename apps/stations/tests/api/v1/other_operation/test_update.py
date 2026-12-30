@@ -8,10 +8,12 @@ from apps.accounting.models import CompanyKhaznaTransaction, StationKhaznaTransa
 from apps.companies.models.company_models import Car
 from apps.companies.models.operation_model import CarOperation
 from apps.notifications.models import Notification
+from apps.stations.balance_check import collect_station_reconciliation
 from apps.stations.models.service_models import Service
 from apps.stations.tests.helpers import (
     assert_company_notes_name_the_balance,
     fund_balance_source,
+    home_url,
     image_file,
     notification_user_ids,
     other_costs,
@@ -244,7 +246,7 @@ class TestStationOtherOperationUpdate:
         assert other_operation.car_image
         assert car.balance == Decimal("1000.00") - expected["company_cost"]
         assert car.is_blocked_balance_update is False
-        assert branch.balance == Decimal("500.00")
+        assert branch.balance == Decimal("500.00") - expected["station_cost"]
         assert station.balance == Decimal("200.00")
         assert company.balance == Decimal("0.00")
 
@@ -295,6 +297,58 @@ class TestStationOtherOperationUpdate:
         ).get()
         assert other_service.name in company_note.title
         assert "ABC 1234" in company_note.title
+
+    @pytest.mark.parametrize(
+        "cost, company_cost, station_cost, profits",
+        [
+            ("50", "55.00", "47.50", "7.50"),
+            ("33.33", "36.66", "31.66", "5.00"),
+        ],
+    )
+    def test_complete_saves_the_charged_costs_success(
+        self,
+        other_operation,
+        other_service,
+        branch_other_service,
+        car,
+        branch,
+        cost,
+        company_cost,
+        station_cost,
+        profits,
+    ):
+        response = self.complete_other(other_operation, other_service, cost)
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        other_operation.refresh_from_db()
+        car.refresh_from_db()
+        assert other_operation.company_cost == Decimal(company_cost)
+        assert other_operation.station_cost == Decimal(station_cost)
+        assert other_operation.profits == Decimal(profits)
+        assert car.balance == Decimal("1000.00") - Decimal(company_cost)
+        assert CompanyKhaznaTransaction.objects.get().amount == Decimal(company_cost)
+        branch.refresh_from_db()
+        assert branch.balance == Decimal("500.00") - Decimal(station_cost)
+        station_txn = StationKhaznaTransaction.objects.get()
+        assert station_txn.amount == Decimal(station_cost)
+        assert station_txn.balance_after == branch.balance
+
+        home = self.client.get(home_url())
+        assert home.data["last_operations"][0]["station_cost"] == station_cost
+
+    def test_complete_keeps_the_station_check_balanced_success(
+        self, station, other_operation, other_service, branch_other_service
+    ):
+        def difference():
+            summary = collect_station_reconciliation(station)
+            return summary["reconciliation_difference"]
+
+        before = difference()
+
+        response = self.complete_other(other_operation, other_service, "50")
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert difference() == before
 
     def test_complete_in_progress_other_operation_success(
         self, other_operation, other_service, branch_other_service

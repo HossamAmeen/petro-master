@@ -26,6 +26,7 @@ from apps.stations.api.station_serializers.car_operation_serializer import (
     updateStationOtherCarOperationSerializer,
 )
 from apps.stations.models.service_models import Service
+from apps.stations.models.stations_models import StationBranch
 from apps.users.models import CompanyUser, StationOwner
 
 logger = logging.getLogger(__name__)
@@ -340,11 +341,10 @@ class StationOtherOperationAPIView(APIView):
             # checked and then charged: hold the paying rows
             car = lock_car_for_spending(car_operation.car_id)
             company_branch = car.branch
-            company_cost = (
-                serializer.validated_data["cost"]
-                * company_branch.other_service_fees
-                / 100
-            ) + serializer.validated_data["cost"]
+            cost = serializer.validated_data["cost"]
+            company_cost = round(
+                cost + cost * company_branch.other_service_fees / 100, 2
+            )
             if car.available_balance < company_cost:
                 raise CustomValidationError(
                     {"error": car.not_enough_balance_message},
@@ -357,10 +357,17 @@ class StationOtherOperationAPIView(APIView):
             car.deduct_balance(company_cost)
             car_operation.charged_from(car)
 
-            station_cost = serializer.validated_data["cost"] - (
-                serializer.validated_data["cost"]
-                * station_branch.other_service_fees
-                / 100
+            station_cost = round(
+                cost - cost * station_branch.other_service_fees / 100, 2
+            )
+            car_operation.company_cost = company_cost
+            car_operation.station_cost = station_cost
+            car_operation.profits = company_cost - station_cost
+            car_operation.save(
+                update_fields=["company_cost", "station_cost", "profits"]
+            )
+            StationBranch.objects.filter(id=station_branch.id).update(
+                balance=F("balance") - station_cost
             )
             generate_station_transaction(
                 station_id=station_branch.station_id,
