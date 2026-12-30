@@ -22,6 +22,23 @@ def _money(value):
     return Decimal(str(value if value is not None else ZERO)).quantize(Decimal("0.01"))
 
 
+def collect_station_balance_details(station):
+    """Where the money of ``station`` is held: itself and its branches."""
+    branches = list(
+        StationBranch.objects.filter(station=station)
+        .order_by("id")
+        .values("id", "name", "balance")
+    )
+    branches_balance = _money(sum((row["balance"] for row in branches), ZERO))
+    return {
+        "own_balance": _money(station.balance),
+        "branches_count": len(branches),
+        "branches_balance": branches_balance,
+        "total_balance": _money(station.balance) + branches_balance,
+        "branches": branches,
+    }
+
+
 def collect_station_reconciliation(station):
     """Money moved for ``station`` next to what it earned, and what it holds.
 

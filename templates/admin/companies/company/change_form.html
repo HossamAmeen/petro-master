@@ -8,3 +8,11 @@
         {% trans "Transactions vs Operations" %}
     </a>
 {% endblock %}
+
+{% block content %}
+    {{ block.super }}
+    {% if balance_details %}
+        {% trans "Company" as own_label %}
+        {% include "admin/includes/balance_details.html" with details=balance_details branch_url_name="admin:companies_companybranch_change" %}
+    {% endif %}
+{% endblock %}

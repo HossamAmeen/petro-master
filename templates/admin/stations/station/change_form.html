@@ -1,0 +1,10 @@
+{% extends "admin/change_form.html" %}
+{% load i18n %}
+
+{% block content %}
+    {{ block.super }}
+    {% if balance_details %}
+        {% trans "Station" as own_label %}
+        {% include "admin/includes/balance_details.html" with details=balance_details branch_url_name="admin:stations_stationbranch_change" %}
+    {% endif %}
+{% endblock %}

@@ -284,3 +284,82 @@ class TestTransactionsVsOperationsAdminView:
 
         assert response.status_code == 302
         assert response.url.startswith(reverse("admin:login"))
+
+
+class TestCompanyBalanceDetails:
+    @pytest.fixture(autouse=True)
+    def setup(self, admin_session, admin_client, company):
+        """`admin_session` comes first: `admin_client` logs in on setup."""
+        self.client = admin_client
+        self.company = company
+
+    def test_change_page_shows_where_the_balance_is_held_success(
+        self,
+        company_branch,
+        second_company_branch,
+        other_company_branch,
+        car_factory,
+        driver_factory,
+    ):
+        self.company.balance = Decimal("1000.00")
+        self.company.save(update_fields=["balance"])
+        for branch in (company_branch, second_company_branch, other_company_branch):
+            branch.balance = Decimal("50.00")
+            branch.save(update_fields=["balance"])
+            driver_factory(branch=branch)
+        car_factory(balance=Decimal("500.00"))
+        car_factory(balance=Decimal("500.00"))
+        car_factory(branch=other_company_branch, balance=Decimal("500.00"))
+
+        response = self.client.get(change_url(self.company.id))
+
+        assert response.status_code == 200
+        assert response.context["balance_details"] == {
+            "own_balance": Decimal("1000.00"),
+            "branches_count": 2,
+            "branches_balance": Decimal("100.00"),
+            "cars_count": 2,
+            "cars_balance": Decimal("1000.00"),
+            "total_balance": Decimal("2100.00"),
+            "branches": [
+                {
+                    "id": company_branch.id,
+                    "name": company_branch.name,
+                    "balance": Decimal("50.00"),
+                    "cars_count": 2,
+                    "cars_balance": Decimal("1000.00"),
+                    "total_balance": Decimal("1050.00"),
+                },
+                {
+                    "id": second_company_branch.id,
+                    "name": second_company_branch.name,
+                    "balance": Decimal("50.00"),
+                    "cars_count": 0,
+                    "cars_balance": Decimal("0.00"),
+                    "total_balance": Decimal("50.00"),
+                },
+            ],
+        }
+        html = response.content.decode()
+        assert 'id="balance-details"' in html
+        assert "2,100.00" in html
+        assert (
+            reverse("admin:companies_companybranch_change", args=[company_branch.id])
+            in html
+        )
+
+    def test_company_without_branches_shows_its_own_balance_success(
+        self, other_company
+    ):
+        response = self.client.get(change_url(other_company.id))
+
+        details = response.context["balance_details"]
+        assert details["total_balance"] == other_company.balance
+        assert details["branches"] == []
+        assert "Balance by branch" not in response.content.decode()
+
+    def test_add_page_has_no_balance_details_success(self):
+        response = self.client.get(reverse("admin:companies_company_add"))
+
+        assert response.status_code == 200
+        assert 'id="balance-details"' not in response.content.decode()

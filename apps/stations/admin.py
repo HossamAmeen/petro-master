@@ -17,6 +17,7 @@ from django.utils.html import format_html
 
 from apps.companies.models.ai_api_response_model import AIApiResponse
 from apps.companies.models.operation_model import CarOperation
+from apps.stations.balance_check import collect_station_balance_details
 from apps.users.models import StationBranchManager
 
 from .models.service_models import Service
@@ -48,6 +49,7 @@ class ServiceAdmin(admin.ModelAdmin):
 @admin.register(Station)
 class StationAdmin(admin.ModelAdmin):
     change_list_template = "admin/stations/station/change_list.html"
+    change_form_template = "admin/stations/station/change_form.html"
     list_display = (
         "name",
         "address",
@@ -158,6 +160,12 @@ class StationAdmin(admin.ModelAdmin):
         return format_html('<a class="button" href="{}">Managers ({})</a>', url, count)
 
     managers_link.short_description = "Managers"
+
+    def render_change_form(self, request, context, *args, obj=None, **kwargs):
+        """Show where the balance is held below the form of a saved object."""
+        if obj is not None:
+            context["balance_details"] = collect_station_balance_details(obj)
+        return super().render_change_form(request, context, *args, obj=obj, **kwargs)
 
     def save_model(self, request, obj, form, change):
         """Assign the logged-in user to created_by before saving."""

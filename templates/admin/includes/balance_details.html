@@ -1,0 +1,91 @@
+{% comment %}
+Balance details of a company or a station, for its change page. Expects
+`details`, `own_label` and `branch_url_name`; the cars columns show only when
+`details` has them.
+{% endcomment %}
+{% load i18n %}
+<div id="balance-details" class="col-12">
+    <style>
+        #balance-details .num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        #balance-details .total td {
+            font-weight: 700;
+            border-top: 2px solid #dee2e6;
+        }
+    </style>
+    <div class="card">
+        <div class="card-header"><h3 class="card-title">{% trans "Balance details" %}</h3></div>
+        <div class="card-body p-0 table-responsive">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>{% trans "Held by" %}</th>
+                        <th class="num">{% trans "Count" %}</th>
+                        <th class="num">{% trans "Balance (EGP)" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>{{ own_label }}</td>
+                        <td class="num"></td>
+                        <td class="num">{{ details.own_balance|floatformat:"2g" }}</td>
+                    </tr>
+                    <tr>
+                        <td>{% trans "Branches" %}</td>
+                        <td class="num">{{ details.branches_count }}</td>
+                        <td class="num">{{ details.branches_balance|floatformat:"2g" }}</td>
+                    </tr>
+                    {% if details.cars_balance is not None %}
+                    <tr>
+                        <td>{% trans "Cars" %}</td>
+                        <td class="num">{{ details.cars_count }}</td>
+                        <td class="num">{{ details.cars_balance|floatformat:"2g" }}</td>
+                    </tr>
+                    {% endif %}
+                    <tr class="total">
+                        <td>{% trans "Total Balance" %}</td>
+                        <td class="num"></td>
+                        <td class="num">{{ details.total_balance|floatformat:"2g" }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% if details.branches %}
+    <div class="card">
+        <div class="card-header"><h3 class="card-title">{% trans "Balance by branch" %}</h3></div>
+        <div class="card-body p-0 table-responsive">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>{% trans "Branch" %}</th>
+                        <th class="num">{% trans "Branch balance (EGP)" %}</th>
+                        {% if details.cars_balance is not None %}
+                        <th class="num">{% trans "Cars" %}</th>
+                        <th class="num">{% trans "Cars balance (EGP)" %}</th>
+                        <th class="num">{% trans "Total (EGP)" %}</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for branch in details.branches %}
+                    <tr>
+                        <td><a href="{% url branch_url_name branch.id %}">{{ branch.name }}</a></td>
+                        <td class="num">{{ branch.balance|floatformat:"2g" }}</td>
+                        {% if details.cars_balance is not None %}
+                        <td class="num">{{ branch.cars_count }}</td>
+                        <td class="num">{{ branch.cars_balance|floatformat:"2g" }}</td>
+                        <td class="num">{{ branch.total_balance|floatformat:"2g" }}</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>

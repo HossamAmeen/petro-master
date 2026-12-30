@@ -19,7 +19,10 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounting.models import CompanyKhaznaTransaction
-from apps.companies.balance_check import collect_transactions_vs_operations
+from apps.companies.balance_check import (
+    collect_company_balance_details,
+    collect_transactions_vs_operations,
+)
 from apps.companies.models.ai_api_response_model import AIApiResponse
 from apps.companies.models.operation_model import CarOperation, MonthlyInventory
 from apps.companies.operation_clone import CloneError, clone_car_operation
@@ -186,6 +189,12 @@ class CompanyAdmin(admin.ModelAdmin):
             + f"?company__id__exact={obj.id}"
         )
         return format_html('<a class="button" href="{}">Branches ({})</a>', url, count)
+
+    def render_change_form(self, request, context, *args, obj=None, **kwargs):
+        """Show where the balance is held below the form of a saved object."""
+        if obj is not None:
+            context["balance_details"] = collect_company_balance_details(obj)
+        return super().render_change_form(request, context, *args, obj=obj, **kwargs)
 
     def save_model(self, request, obj, form, change):
         """

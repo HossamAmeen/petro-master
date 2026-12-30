@@ -48,6 +48,25 @@ def _branch_rows(company):
     )
 
 
+def collect_company_balance_details(company):
+    """Where the money of ``company`` is held: itself, its branches, its cars."""
+    branches = [
+        {**row, "total_balance": row["balance"] + row["cars_balance"]}
+        for row in _branch_rows(company)
+    ]
+    branches_balance = _money(sum((row["balance"] for row in branches), ZERO))
+    cars_balance = _money(sum((row["cars_balance"] for row in branches), ZERO))
+    return {
+        "own_balance": _money(company.balance),
+        "branches_count": len(branches),
+        "branches_balance": branches_balance,
+        "cars_count": sum(row["cars_count"] for row in branches),
+        "cars_balance": cars_balance,
+        "total_balance": _money(company.balance) + branches_balance + cars_balance,
+        "branches": branches,
+    }
+
+
 def _transactions(company):
     """Khazna movements for the company, split by what they did to a balance.
 
