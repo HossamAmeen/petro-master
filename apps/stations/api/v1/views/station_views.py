@@ -379,7 +379,9 @@ class StationReportsAPIView(APIView):
             operation_filter &= Q(balance_source=balance_source)
 
         operations = (
-            CarOperation.objects.filter(operation_filter)
+            CarOperation.objects.filter(
+                operation_filter, status=CarOperation.OperationStatus.COMPLETED
+            )
             .select_related("service")
             .values("service")
             .annotate(

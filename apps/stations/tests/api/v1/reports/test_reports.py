@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from django.utils import timezone
@@ -11,6 +12,19 @@ from apps.companies.models.operation_model import CarOperation
 from apps.stations.tests.helpers import reports_url
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
+
+
+@pytest.fixture
+def gas_operation(gas_operation):
+    """Reports count completed operations only."""
+    gas_operation.status = CarOperation.OperationStatus.COMPLETED
+    gas_operation.save(update_fields=["status"])
+    return gas_operation
+
+
+@pytest.fixture
+def car_operation_factory(car_operation_factory):
+    return partial(car_operation_factory, status=CarOperation.OperationStatus.COMPLETED)
 
 
 class TestStationReports:
@@ -49,10 +63,9 @@ class TestStationReports:
         driver,
         station_worker,
     ):
-        gas_operation.status = CarOperation.OperationStatus.COMPLETED
         gas_operation.station_cost = Decimal("100.00")
         gas_operation.amount = Decimal("10.00")
-        gas_operation.save(update_fields=["status", "station_cost", "amount"])
+        gas_operation.save(update_fields=["station_cost", "amount"])
         wash = car_operation_factory(
             service=other_service,
             station_cost=Decimal("40.00"),
@@ -100,6 +113,45 @@ class TestStationReports:
             "40.00"
         )
         assert wash.id  # created for aggregation
+
+    @pytest.mark.parametrize(
+        "user_fixture", ["station_owner", "branch_manager", "station_worker"]
+    )
+    def test_reports_count_completed_operations_only_success(
+        self,
+        user_fixture,
+        request,
+        auth_client,
+        station,
+        gas_operation,
+        car_operation_factory,
+    ):
+        gas_operation.station_cost = Decimal("55.00")
+        gas_operation.amount = Decimal("5.00")
+        gas_operation.save(update_fields=["station_cost", "amount"])
+        for unfinished in (
+            CarOperation.OperationStatus.PENDING,
+            CarOperation.OperationStatus.IN_PROGRESS,
+            CarOperation.OperationStatus.CANCELLED,
+        ):
+            car_operation_factory(status=unfinished)
+        # a visit for another service has no service until it is completed
+        car_operation_factory(
+            status=CarOperation.OperationStatus.PENDING,
+            service=None,
+            station_cost=None,
+            amount=None,
+        )
+        user = request.getfixturevalue(user_fixture)
+
+        response = auth_client(user, station_id=station.id).get(reports_url())
+
+        assert response.status_code == status.HTTP_200_OK
+        (row,) = response.data["operations"]
+        assert row["service"] == gas_operation.service_id
+        assert row["count"] == 1
+        assert row["total_balance"] == "55.00"
+        assert row["amount"] == "5.00"
 
     def test_reports_worker_sees_own_ops_and_approved_cash_success(
         self,
