@@ -197,14 +197,12 @@ class TestReports:
         # the manager runs branch A only
         assert manager_today == ["220.00 جنيه"]
 
-    def test_home_counts_cars_with_equal_balances_once_fail(self):
-        """Open issue: `cars_balance` is `Sum(..., distinct=True)`, which sums
-        distinct values, so two cars holding 780 each report 780, not 1560."""
+    def test_home_counts_every_car_with_equal_balances_success(self):
         # Given two cars holding the same balance
         set_balance(self.car_b, "780.00")
 
         # When the owner opens the home dashboard
         home = self.company_owner.get(company_home_url())
 
-        # Then the equal balances are wrongly collapsed into one
-        assert home.data["cars_balance"] == Decimal("780.00")
+        # Then both balances are counted
+        assert home.data["cars_balance"] == Decimal("1560.00")

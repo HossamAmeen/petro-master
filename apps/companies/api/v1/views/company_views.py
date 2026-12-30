@@ -424,13 +424,17 @@ class CompanyHomeView(APIView):
             branches__cars__fuel_type=Car.FuelType.GASOLINE,
             branches__id__in=branches_id,
         )
+        today = timezone.localdate()
         drivers_lincense_expiration_date_filter = Q(
-            branches__drivers__lincense_expiration_date__lt=timezone.localtime().date(),
+            branches__drivers__lincense_expiration_date__lt=today,
             branches__id__in=branches_id,
         )
+        # Still valid, but expiring within the next 30 days.
         drivers_lincense_expiration_date_filter_30_days = Q(
-            branches__drivers__lincense_expiration_date__lt=timezone.localtime().date()
-            - timedelta(days=30),
+            branches__drivers__lincense_expiration_date__range=(
+                today,
+                today + timedelta(days=30),
+            ),
             branches__id__in=branches_id,
         )
 
@@ -462,12 +466,6 @@ class CompanyHomeView(APIView):
                 total_branches_count=Count(
                     "branches", distinct=True, filter=branches_filter
                 ),
-                cars_balance=Sum(
-                    "branches__cars__balance", filter=branches_filter, distinct=True
-                ),
-                branches_balance=Sum(
-                    "branches__balance", filter=branches_filter, distinct=True
-                ),
             )
             .first()
         )
@@ -482,25 +480,36 @@ class CompanyHomeView(APIView):
             ).aggregate(Sum("amount"))["amount__sum"]
             or 0
         )
-        company.cars_balance = company.cars_balance if company.cars_balance else 0
-        company.branches_balance = (
-            company.branches_balance if company.branches_balance else 0
+        # Summed in their own queries: on the joined queryset above every balance
+        # repeats once per joined row, and Sum(distinct=True) is no way out since
+        # it drops cars or branches that happen to hold equal balances.
+        cars_balance = (
+            Car.objects.filter(
+                branch__company_id=company.id, branch__in=branches_id
+            ).aggregate(total=Sum("balance"))["total"]
+            or 0
+        )
+        branches_balance = (
+            CompanyBranch.objects.filter(
+                company_id=company.id, id__in=branches_id
+            ).aggregate(total=Sum("balance"))["total"]
+            or 0
         )
 
         if self.request.user.role == User.UserRoles.CompanyOwner:
             base_balance = company.balance if company.balance else 0
             total_balance = (
                 company.balance
-                + company.cars_balance
-                + company.branches_balance
+                + cars_balance
+                + branches_balance
                 + cash_requests_balance
             )
         # CompanyPermission allows only these roles.
         elif (
             self.request.user.role == User.UserRoles.CompanyBranchManager
         ):  # pragma: no branch
-            base_balance = company.branches_balance if company.branches_balance else 0
-            total_balance = base_balance + company.cars_balance + cash_requests_balance
+            base_balance = branches_balance
+            total_balance = base_balance + cars_balance + cash_requests_balance
 
         response_data = {
             "name": company.name,
@@ -513,10 +522,8 @@ class CompanyHomeView(APIView):
             "total_branches_count": company.total_branches_count,
             "total_branch_count": company.total_branches_count,
             "balance": base_balance,
-            "cars_balance": company.cars_balance if company.cars_balance else 0,
-            "branches_balance": (
-                company.branches_balance if company.branches_balance else 0
-            ),
+            "cars_balance": cars_balance,
+            "branches_balance": branches_balance,
             "cash_requests_balance": cash_requests_balance,
             "total_balance": total_balance if total_balance else 0,
         }

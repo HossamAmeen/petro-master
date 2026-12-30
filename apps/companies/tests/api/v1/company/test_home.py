@@ -9,6 +9,7 @@ from rest_framework import status
 from apps.companies.models.company_cash_models import CompanyCashRequest
 from apps.companies.models.company_models import Car
 from apps.stations.models.service_models import Service
+from apps.users.models import CompanyBranchManager
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
@@ -217,6 +218,77 @@ class TestCompanyHome:
         assert set(manager_response.data["branches"]) == {company_branch.id}
         assert second_company_branch.id not in set(manager_response.data["branches"])
 
+    def test_home_owner_equal_balances_all_counted_success(
+        self,
+        auth_client,
+        company_owner,
+        company,
+        company_branch,
+        second_company_branch,
+        car_factory,
+        driver_factory,
+    ):
+        company.balance = Decimal("100.00")
+        company.save(update_fields=["balance"])
+        for branch in (company_branch, second_company_branch):
+            branch.balance = Decimal("50.00")
+            branch.save(update_fields=["balance"])
+        # Equal balances inside one branch and across branches.
+        car_factory(balance=Decimal("500.00"))
+        car_factory(balance=Decimal("500.00"))
+        car_factory(branch=second_company_branch, balance=Decimal("500.00"))
+        # Several drivers per branch: joined rows must not multiply the sums.
+        driver_factory()
+        driver_factory()
+        driver_factory(branch=second_company_branch)
+
+        response = auth_client(company_owner, company_id=company.id).get(home_url())
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["balance"] == Decimal("100.00")
+        assert response.data["cars_balance"] == Decimal("1500.00")
+        assert response.data["branches_balance"] == Decimal("100.00")
+        assert response.data["total_balance"] == Decimal("1700.00")
+        assert response.data["total_cars_count"] == 3
+        assert response.data["total_drivers_count"] == 3
+
+    def test_home_manager_equal_balances_all_counted_success(
+        self,
+        auth_client,
+        admin_user,
+        company_branch_manager,
+        company,
+        company_branch,
+        second_company_branch,
+        company_branch_factory,
+        car_factory,
+        driver_factory,
+    ):
+        CompanyBranchManager.objects.create(
+            user=company_branch_manager,
+            company_branch=second_company_branch,
+            created_by=admin_user,
+        )
+        unmanaged_branch = company_branch_factory(balance=Decimal("50.00"))
+        for branch in (company_branch, second_company_branch):
+            branch.balance = Decimal("50.00")
+            branch.save(update_fields=["balance"])
+            car_factory(branch=branch, balance=Decimal("500.00"))
+            driver_factory(branch=branch)
+            driver_factory(branch=branch)
+        car_factory(branch=unmanaged_branch, balance=Decimal("500.00"))
+
+        response = auth_client(company_branch_manager, company_id=company.id).get(
+            home_url()
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["total_branches_count"] == 2
+        assert response.data["balance"] == Decimal("100.00")
+        assert response.data["branches_balance"] == Decimal("100.00")
+        assert response.data["cars_balance"] == Decimal("1000.00")
+        assert response.data["total_balance"] == Decimal("1100.00")
+
     def test_home_license_expiration_counts_success(
         self,
         auth_client,
@@ -226,16 +298,22 @@ class TestCompanyHome:
         driver_factory,
     ):
         today = timezone.localdate()
-        driver_factory(lincense_expiration_date=today + timedelta(days=10))
-        driver_factory(lincense_expiration_date=today - timedelta(days=10))
+        # expired
         driver_factory(lincense_expiration_date=today - timedelta(days=40))
+        driver_factory(lincense_expiration_date=today - timedelta(days=1))
+        # expiring within 30 days, both ends included
+        driver_factory(lincense_expiration_date=today)
+        driver_factory(lincense_expiration_date=today + timedelta(days=10))
+        driver_factory(lincense_expiration_date=today + timedelta(days=30))
+        # neither
+        driver_factory(lincense_expiration_date=today + timedelta(days=31))
 
         response = auth_client(company_owner, company_id=company.id).get(home_url())
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["total_drivers_count"] == 3
+        assert response.data["total_drivers_count"] == 6
         assert response.data["total_drivers_with_lincense_expiration_date"] == 2
-        assert response.data["total_drivers_with_lincense_expiration_date_30_days"] == 1
+        assert response.data["total_drivers_with_lincense_expiration_date_30_days"] == 3
 
     def test_home_recent_operations_limited_and_scoped_success(
         self,
