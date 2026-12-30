@@ -147,6 +147,8 @@ class StationHomeAPIView(APIView):
                 station_branch__id__in=branches_list
             ).count()
             operation_filter = Q(station_branch__in=branches_list)
+        if request.user.role == User.UserRoles.StationWorker:
+            operation_filter = Q(worker=request.user)
 
         station = Station.objects.filter(id=request.station_id).first()
 

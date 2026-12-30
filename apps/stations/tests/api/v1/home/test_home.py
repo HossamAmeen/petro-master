@@ -116,6 +116,28 @@ class TestStationHome:
         last_ids = {item["id"] for item in response.data["last_operations"]}
         assert gas_operation.id in last_ids
 
+    def test_home_worker_sees_only_own_operations_success(
+        self,
+        auth_client,
+        station_worker,
+        second_station_worker,
+        station,
+        branch,
+        other_station_branch,
+        gas_operation,
+        car_operation_factory,
+    ):
+        car_operation_factory(station_branch=branch, worker=second_station_worker)
+        car_operation_factory(
+            station_branch=other_station_branch, worker=second_station_worker
+        )
+
+        response = auth_client(station_worker, station_id=station.id).get(home_url())
+
+        assert response.status_code == status.HTTP_200_OK
+        last_ids = [item["id"] for item in response.data["last_operations"]]
+        assert last_ids == [gas_operation.id]
+
     def test_home_owner_excludes_other_station_operations_success(
         self,
         auth_client,
