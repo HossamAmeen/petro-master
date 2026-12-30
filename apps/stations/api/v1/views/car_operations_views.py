@@ -374,7 +374,7 @@ class StationOtherOperationAPIView(APIView):
                 station_branch_id=station_branch.id,
                 amount=station_cost,
                 status=KhaznaTransaction.TransactionStatus.APPROVED,
-                description="تم اضافة الخدمه بنجاح الي السيارة رقم {car.plate}",
+                description=f"تم اضافة الخدمه بنجاح الي السيارة رقم {car.plate}",
                 created_by_id=request.user.id,
                 is_internal=False,
                 balance_holder=station_branch,

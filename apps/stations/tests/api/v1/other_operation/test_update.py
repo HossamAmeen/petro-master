@@ -255,6 +255,10 @@ class TestStationOtherOperationUpdate:
         assert station_txn.station_branch_id == branch.id
         assert station_txn.amount == expected["station_cost"]
         assert station_txn.is_internal is False
+        assert station_txn.description == (
+            f"تم اضافة الخدمه بنجاح الي السيارة رقم {car.plate}"
+        )
+        assert "ABC 1234" in station_txn.description
         assert station_txn.status == StationKhaznaTransaction.TransactionStatus.APPROVED
 
         company_txn = CompanyKhaznaTransaction.objects.get()
