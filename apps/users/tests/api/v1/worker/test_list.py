@@ -1,6 +1,9 @@
 import pytest
 from rest_framework import status
 
+from apps.geo.models import City, District
+from apps.stations.models.stations_models import StationBranch
+from apps.users.models import User, Worker
 from apps.users.tests.helpers import returned_ids, workers_list_url
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
@@ -99,6 +102,49 @@ class TestWorkerList:
         ids = returned_ids(response)
         assert station_worker.id in ids
         assert other_station_worker.id not in ids
+
+    @pytest.mark.parametrize("user_fixture", ["admin_user", "station_owner"])
+    def test_list_filter_by_city_success(
+        self,
+        user_fixture,
+        request,
+        auth_client,
+        admin_user,
+        geo_data,
+        station,
+        station_worker,
+    ):
+        city = City.objects.create(name="Giza", country=geo_data["country"])
+        giza_branch = StationBranch.objects.create(
+            name="Giza Branch",
+            address="Giza",
+            lang=31.2,
+            lat=30.0,
+            district=District.objects.create(name="Dokki", city=city),
+            station=station,
+            created_by=admin_user,
+        )
+        giza_worker = Worker.objects.create(
+            name="Giza Worker",
+            phone_number="01600000099",
+            email="giza_worker@example.com",
+            password="password123",
+            role=User.UserRoles.StationWorker,
+            station_branch=giza_branch,
+            created_by=admin_user,
+        )
+        user = request.getfixturevalue(user_fixture)
+        client = auth_client(user, station_id=station.id)
+
+        def ids(**params):
+            response = client.get(workers_list_url(no_paginate="true", **params))
+            assert response.status_code == status.HTTP_200_OK
+            return returned_ids(response)
+
+        assert ids(city=city.id) == {giza_worker.id}
+        assert ids(city=geo_data["city"].id) == {station_worker.id}
+        assert ids(city=999_999) == set()
+        assert ids() == {giza_worker.id, station_worker.id}
 
     def test_list_payload_includes_nested_branch_success(
         self, auth_client, admin_user, station_worker, branch, station

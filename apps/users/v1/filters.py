@@ -35,10 +35,11 @@ class CompanyOwnerFilter(django_filters.FilterSet):
 class WorkerFilter(django_filters.FilterSet):
     branch = django_filters.NumberFilter(field_name="station_branch")
     station = django_filters.NumberFilter(field_name="station_branch__station")
+    city = django_filters.NumberFilter(field_name="station_branch__district__city")
 
     class Meta:
         model = Worker
-        fields = ["station_branch", "branch", "station"]
+        fields = ["station_branch", "branch", "station", "city"]
 
 
 class StationOwnerFilter(django_filters.FilterSet):
