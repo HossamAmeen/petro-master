@@ -1,7 +1,11 @@
+from decimal import Decimal
+
 import pytest
 from rest_framework import status
 
+from apps.stations.models.stations_models import StationBranchService
 from apps.stations.tests.helpers import returned_ids, stations_list_url
+from apps.users.models import StationBranchManager, StationOwner, User, Worker
 
 pytestmark = [pytest.mark.api, pytest.mark.django_db]
 
@@ -64,6 +68,77 @@ class TestStationList:
         assert "total_balance" in row
         assert "district" in row
         assert listed[other_station.id]["name"] == other_station.name
+
+    def test_list_totals_not_multiplied_by_joins_success(
+        self, admin_user, station_branch_factory, service, other_service
+    ):
+        self.station.balance = Decimal("100.00")
+        self.station.save(update_fields=["balance"])
+        # Two branches with equal balances, each with 2 services, 2 workers and
+        # 1 manager, plus an empty branch.
+        for n in range(2):
+            branch = station_branch_factory(balance=Decimal("50.00"))
+            for branch_service in (service, other_service):
+                StationBranchService.objects.create(
+                    service=branch_service,
+                    station_branch=branch,
+                    created_by=admin_user,
+                )
+            for w in range(2):
+                Worker.objects.create(
+                    name=f"Worker {n}{w}",
+                    phone_number=f"015550000{n}{w}",
+                    email=f"list-worker-{n}{w}@example.com",
+                    password="password123",
+                    role=User.UserRoles.StationWorker,
+                    station_branch=branch,
+                    created_by=admin_user,
+                )
+            manager = StationOwner.objects.create(
+                name=f"Manager {n}",
+                phone_number=f"0155500010{n}",
+                email=f"list-manager-{n}@example.com",
+                password="password123",
+                role=User.UserRoles.StationBranchManager,
+                station=self.station,
+                created_by=admin_user,
+            )
+            StationBranchManager.objects.create(
+                station_branch=branch, user=manager, created_by=admin_user
+            )
+        station_branch_factory(balance=Decimal("25.00"))
+
+        response = self.auth_client(admin_user).get(self.url, {"no_paginate": "true"})
+
+        assert response.status_code == status.HTTP_200_OK
+        row = {item["id"]: item for item in response.data["results"]}[self.station.id]
+        assert {
+            key: row[key]
+            for key in (
+                "total_balance",
+                "branches_count",
+                "services_count",
+                "managers_count",
+                "workers_count",
+            )
+        } == {
+            "total_balance": "225.00",
+            "branches_count": 3,
+            "services_count": 4,
+            "managers_count": 2,
+            "workers_count": 4,
+        }
+
+    def test_list_station_without_branches_shows_own_balance_success(
+        self, admin_user, station_factory
+    ):
+        station = station_factory(balance=Decimal("75.00"))
+
+        response = self.auth_client(admin_user).get(self.url, {"no_paginate": "true"})
+
+        row = {item["id"]: item for item in response.data["results"]}[station.id]
+        assert row["total_balance"] == "75.00"
+        assert row["branches_count"] == 0
 
     def test_list_search_by_name_success(self, admin_user, other_station):
         self.station.name = "UniqueAlphaStation"

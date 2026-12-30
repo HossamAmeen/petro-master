@@ -1,6 +1,16 @@
 from datetime import date
 
-from django.db.models import Count, F, Q, Sum
+from django.db.models import (
+    Count,
+    DecimalField,
+    F,
+    OuterRef,
+    Q,
+    Subquery,
+    Sum,
+    Value,
+)
+from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -48,16 +58,35 @@ from apps.stations.models.stations_models import Station, StationBranch
 from apps.users.models import StationBranchManager, StationOwner, User, Worker
 
 
+def branches_balance_subquery():
+    """Sum of a station's branch balances, 0 when it has no branches.
+
+    A subquery, because summing over joined branches, workers, managers and
+    services repeats every balance once per joined row.
+    """
+    money = DecimalField(max_digits=12, decimal_places=2)
+    return Coalesce(
+        Subquery(
+            StationBranch.objects.filter(station_id=OuterRef("pk"))
+            .values("station_id")
+            .annotate(total=Sum("balance"))
+            .values("total")[:1]
+        ),
+        Value(0, output_field=money),
+        output_field=money,
+    )
+
+
 class StationViewSet(InjectUserMixin, viewsets.ModelViewSet):
     queryset = (
         Station.objects.select_related("district")
         .prefetch_related("branches")
         .annotate(
-            branches_count=Count("branches"),
-            services_count=Count("branches__station_branch_services"),
-            managers_count=Count("branches__managers"),
-            workers_count=Count("branches__workers"),
-            total_balance=Sum("balance") + Sum("branches__balance"),
+            branches_count=Count("branches", distinct=True),
+            services_count=Count("branches__station_branch_services", distinct=True),
+            managers_count=Count("branches__managers", distinct=True),
+            workers_count=Count("branches__workers", distinct=True),
+            total_balance=F("balance") + branches_balance_subquery(),
         )
         .order_by("-id")
     )
