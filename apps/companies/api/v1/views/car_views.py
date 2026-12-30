@@ -410,6 +410,13 @@ class VerifyDriverView(APIView):
 
         if service_type == "petrol":
             car_service = car.service
+            if not car_service:
+                raise CustomValidationError(
+                    message="السيارة ليس لها خدمة محددة",
+                    code="car_has_no_service",
+                    errors=[],
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
             liter_cost = (
                 car_service.cost * company_branch.fees / 100
             ) + car_service.cost

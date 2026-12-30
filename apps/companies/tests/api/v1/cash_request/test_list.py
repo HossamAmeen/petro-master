@@ -79,6 +79,36 @@ class TestCashRequestList:
         assert_cash_request_payload(by_id[other.id], other, company_branch_manager)
         assert by_id[other.id]["is_owner"] is False
 
+    def test_list_filter_by_station_branch_success(
+        self,
+        auth_client,
+        station_owner,
+        station,
+        branch,
+        second_station_branch,
+        company,
+        company_driver,
+        cash_request_factory,
+    ):
+        wanted, other = [
+            cash_request_factory(
+                company=company,
+                driver=company_driver,
+                station=station,
+                station_branch=station_branch,
+                status=CompanyCashRequest.Status.APPROVED,
+            )
+            for station_branch in (branch, second_station_branch)
+        ]
+        client = auth_client(station_owner, station_id=station.id)
+
+        response = client.get(cash_request_list_url(), {"station_branch": branch.id})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert returned_ids(response) == {wanted.id}
+        unfiltered = client.get(cash_request_list_url())
+        assert returned_ids(unfiltered) == {wanted.id, other.id}
+
     def test_list_station_owner_only_station_linked_requests_success(
         self,
         auth_client,
