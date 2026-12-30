@@ -56,7 +56,9 @@ class CompanyBranchManagerViewSet(InjectUserMixin, viewsets.ModelViewSet):
         if self.request.user.role == User.UserRoles.CompanyOwner:
             self.queryset = self.queryset.filter(company=self.request.company_id)
         if self.action == "retrieve":
-            self.queryset = self.queryset.prefetch_related("company_branch_managers")
+            self.queryset = self.queryset.prefetch_related(
+                "company_branch_managers__company_branch"
+            )
         return self.queryset.distinct()
 
     def get_serializer_class(self):

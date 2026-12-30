@@ -126,12 +126,12 @@ class RetrieveCompanyBranchManagerSerializer(serializers.ModelSerializer):
         ]
 
     def get_company_branches(self, obj):
-        from apps.companies.api.v1.serializers.branch_serializers import (
-            ListCompanyBranchNameSerializer,
-        )
-
-        branches = CompanyBranch.objects.filter(managers__user=obj)
-        return ListCompanyBranchNameSerializer(branches, many=True).data
+        # keyed by id: older edits could link the same branch twice
+        branches = {
+            link.company_branch_id: link.company_branch
+            for link in obj.company_branch_managers.all()
+        }
+        return [{"id": branch.id, "name": branch.name} for branch in branches.values()]
 
 
 class CompanyBranchManagerSerializer(serializers.ModelSerializer):
@@ -207,7 +207,11 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
             validated_data["password"] = make_password(validated_data["password"])
         company_branches = validated_data.pop("company_branches", None)
         instance = super().update(instance, validated_data)
-        if company_branches:
+        # The sent list replaces the manager's branches; not sent leaves them.
+        if company_branches is not None:
+            links = instance.company_branch_managers.all()
+            links.exclude(company_branch_id__in=company_branches).delete()
+            current = set(links.values_list("company_branch_id", flat=True))
             CompanyBranchManager.objects.bulk_create(
                 [
                     CompanyBranchManager(
@@ -216,7 +220,7 @@ class CompanyBranchManagerSerializer(serializers.ModelSerializer):
                         created_by=self.context["request"].user,
                         updated_by=self.context["request"].user,
                     )
-                    for branch in company_branches
+                    for branch in set(company_branches) - current
                 ]
             )
         return instance

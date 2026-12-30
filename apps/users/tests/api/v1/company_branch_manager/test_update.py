@@ -48,27 +48,50 @@ class TestCompanyBranchManagerUpdate:
         assert company_branch_manager.name == "Updated Manager"
         assert company_branch_manager.company_id == company.id
 
-    def test_update_adds_branch_assignments_success(
+    def branch_ids(self, manager):
+        return sorted(
+            CompanyBranchManager.objects.filter(user=manager).values_list(
+                "company_branch_id", flat=True
+            )
+        )
+
+    def test_update_replaces_branch_assignments_success(
         self,
         auth_client,
-        company_owner,
-        company,
+        admin_user,
         company_branch_manager,
+        company_branch,
         second_company_branch,
     ):
+        client = auth_client(admin_user)
+        url = company_branch_managers_detail_url(company_branch_manager.id)
+        both = sorted([company_branch.id, second_company_branch.id])
+
+        for sent, expected in [
+            (both, both),
+            (both, both),  # saving again does not repeat a branch
+            ([second_company_branch.id], [second_company_branch.id]),
+            ([], []),
+        ]:
+            response = client.patch(url, {"company_branches": sent}, format="json")
+
+            assert response.status_code == status.HTTP_200_OK, response.data
+            assert self.branch_ids(company_branch_manager) == expected
+
+    def test_update_without_branches_keeps_them_success(
+        self, auth_client, company_owner, company, company_branch_manager
+    ):
+        before = self.branch_ids(company_branch_manager)
+
         response = auth_client(company_owner, company_id=company.id).patch(
             company_branch_managers_detail_url(company_branch_manager.id),
-            {"company_branches": [second_company_branch.id]},
+            {"name": "Renamed"},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK, response.data
-        assigned = set(
-            CompanyBranchManager.objects.filter(
-                user=company_branch_manager
-            ).values_list("company_branch_id", flat=True)
-        )
-        assert second_company_branch.id in assigned
+        assert before
+        assert self.branch_ids(company_branch_manager) == before
 
     def test_update_password_success(
         self, auth_client, company_owner, company, company_branch_manager
